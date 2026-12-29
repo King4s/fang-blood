@@ -1,4 +1,4 @@
-# fang-blood (`v0.12.0`)
+# fang-blood (`v1.0.0`)
 
 Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **zero external Cargo crates** (`std` + sibling read-only `path = "../fang"`), `#![forbid(unsafe_code)]`, zero Clippy warnings (`-D warnings`).
 
@@ -13,7 +13,7 @@ cargo test
 cargo build --release
 ```
 
-## 53 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
+## 58 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
 
 | Kernel | VCs | Purpose |
 |---|---|---|
@@ -55,8 +55,9 @@ cargo build --release
 | `automata_kernel.fg` | `6/6` | DFA state/step budget & token span bounds |
 | `flags_kernel.fg` | `7/7` | BPS bucketing `< 10000` & kill-switch rollout gate |
 | `lsm_kernel.fg`–`peg_kernel.fg` (16 kernels) | `84/84` | LSM/WAL, B+Tree, VM, 2PC, Buddy Alloc, Build DAG, Merge3, Stream Windows, Petri, Quota, AEAD, ASN.1, DNS/CIDR, Huffman, RV32I, PEG |
+| `effect_kernel.fg`–`ed25519_kernel.fg` (5 kernels) | `47/47` | Algebraic effect leak/resume bounds, `.fbg` codegen DI gates, live HTTP/WAL limits, DPLL SAT budget, X25519 scalar clamping |
 
-Total: **469/469 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
+Total: **516/516 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
 
 ## Shipped Releases
 
@@ -71,6 +72,7 @@ Total: **469/469 VCs proved**, `fang audit --strict --no-alloc --no-recursion` c
 - **v0.10.0 (#11–#20):** Geo-spatial Geohash/Haversine/PIP/SpatialIndex (`geo_kernel`), weighted graph Dijkstra/Kruskal MST/SCC/Edmonds-Karp max-flow (`graph_kernel`), Radix-2 FFT/IFFT, FIR filter, cosine similarity, matrix mul & Gaussian solve (`dsp_kernel`), DRR fair-queueing & leaky bucket (`fairq_kernel`), Thompson NFA→DFA linear-time `O(n)` regex & lexer (`automata_kernel`), JSON Schema evolution checker (`schema-evo`), deterministic SHA-256 feature-flag bucketing & A/B audit (`flags_kernel`), Mustache-lite auto-escaping template engine (`template`), deterministic secret/PII/Luhn-card redactor (`redact`), standalone Rust fuzz harness generator (`harness-gen`) (**85 MCP tools**).
 - **v0.11.0 (#1–#10):** LSM-tree + CRC32 WAL (`lsm_kernel`), order-N B+Tree + LRU page cache (`btree_kernel`), statically verified bytecode VM (`vm_kernel`), 2PC atomic transaction coordinator (`tx2pc_kernel`), safe buddy allocator with double-free detection (`alloc_kernel`), content-addressed build DAG (`build_dag_kernel`), 3-way merge (`merge_kernel`), streaming windows + monotonic watermarks (`window_kernel`), Petri-net reachability/deadlock/P-invariant verifier (`petri_kernel`), multi-tenant soft/hard quota meter (`quota_kernel`) (**95 MCP tools**).
 - **v0.12.0 (#11–#20):** RFC 8439 ChaCha20-Poly1305 AEAD (`aead_kernel`), ASN.1 DER TLV decoder (`asn1_kernel`), RFC 1035 DNS wire codec + CIDR LPM routing (`net_kernel`), canonical Huffman codec (`huffman_kernel`), offline RV32I RISC-V decoder & emulator (`isa_kernel`), PE/ELF binary hardening auditor (`bin-harden`), Packrat memoized PEG parser (`peg_kernel`), Jaro-Winkler/Damerau-Levenshtein/MinHash dedup (`dedup`), OpenAPI 3.1 generator (`openapi`), unified HTML+SVG platform scoreboard (`scoreboard`) (**105 MCP tools**).
+- **v1.0.0 (Full Blood Parity on Windows):** Static algebraic effect checker + resumable `handle ... resume` (`effect_kernel`), `.fbg` → standalone native Rust & `.exe` compiler (`fbg build --emit rust|exe`, `fbg_codegen_kernel`), live `TcpListener` HTTP/1.1 server + disk-persistent CRC32-WAL SQL (`serve`, `http_server_kernel`), upgraded LSP (`hover`, `definition`, `codeAction`, `.fbg` diagnostics), pure-Rust DPLL SAT-solver + RBAC/ABAC policy consistency (`sat`, `sat_kernel`), C→Fang Lifter v5 + multi-function call-graph lifting, pure-Rust RFC 7748 X25519 + certificate attestation signing (`x25519`, `ed25519_kernel`), BM25 tool router & batch executor (`fb_discover`, `fb_batch`) (**110 MCP tools**).
 
 ## CLI Quick Reference
 
@@ -81,6 +83,12 @@ fang-blood contract-diff <old.fg> <new.fg> --fail-on-regression
 fang-blood synthesize-spec <file.fg> <fn> --samples 0,1,42 [--apply]
 fang-blood workspace test . --changed | dag . | cert-bundle . -o bundle.json | report . -o report.html
 fang-blood fbg run examples/app_effects.fbg
+fang-blood fbg check-effects examples/v10_blood_effects_app.fbg
+fang-blood fbg build examples/v10_blood_effects_app.fbg --emit exe -o dist/fbg
+fang-blood serve --port 0 --max-requests 1 [--db app.wal]
+fang-blood sat 3 "1 2;-1 3;-2 -3"
+fang-blood x25519 <priv_hex> [peer_pub_hex]
+fang-blood discover "verify fang contracts"
 fang-blood sim examples/batteries_full.blood.json --fg examples/lock_protocol.fg
 fang-blood actor-sim examples/actor_ring.json
 fang-blood model-check examples/struct_protocol.fg --init door_init --step door_step --invariant door_invariant --actions 0,1,2 --check-deadlocks --eventually door_eventually_unlocked
@@ -93,6 +101,6 @@ fang-blood re-crate /path/to/binary 0x140001010 -o dist/crate
 fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fuzz 4
 ```
 
-## MCP Server (`fang-blood mcp` — 105 tools)
+## MCP Server (`fang-blood mcp` — 110 tools)
 
-v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`).
+v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`).

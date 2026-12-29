@@ -1,0 +1,75 @@
+// Verified .fbg native compiler & DI-completeness kernel for fang-blood v1.0.0.
+
+pub const MAX_FBG_SERVICES: u64 = 128;
+pub const MAX_FBG_LAYERS: u64 = 256;
+pub const MAX_FBG_METHODS: u64 = 256;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fbg_services_ok(n: u64) -> bool
+    ensures { result == (n <= 128) }
+{
+    n <= 128
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fbg_layers_ok(n: u64) -> bool
+    ensures { result == (n <= 256) }
+{
+    n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fbg_methods_ok(n: u64) -> bool
+    ensures { result == (n <= 256) }
+{
+    n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fbg_di_complete(required: u64, provided: u64) -> bool
+    ensures { result == (provided >= required) }
+{
+    provided >= required
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fbg_missing_bindings(required: u64, provided: u64) -> u64
+    requires { required <= 256 && provided <= 256 }
+    ensures {
+        (provided >= required ==> result == 0)
+        && (provided < required ==> result == required - provided)
+    }
+{
+    let zero: u64 = 0;
+    if provided >= required {
+        zero
+    } else {
+        required - provided
+    }
+}
+
+#[test]
+fn test_fbg_codegen_kernel() {
+    assert!(fbg_services_ok(128));
+    assert!(fbg_layers_ok(256));
+    assert!(fbg_methods_ok(256));
+    assert!(fbg_di_complete(3, 4));
+    assert!(!fbg_di_complete(3, 2));
+    assert_eq!(fbg_missing_bindings(5, 2), 3);
+    assert_eq!(fbg_missing_bindings(2, 5), 0);
+}

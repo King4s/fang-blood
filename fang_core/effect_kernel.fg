@@ -1,0 +1,80 @@
+// Verified algebraic effect & handler-depth kernel for fang-blood v1.0.0.
+
+pub const MAX_EFFECTS: u64 = 64;
+pub const MAX_HANDLERS: u64 = 64;
+pub const MAX_RESUMES: u64 = 1024;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn effect_is_pure(req_count: u64) -> bool
+    ensures { result == (req_count == 0) }
+{
+    req_count == 0
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn effect_all_handled(unhandled: u64) -> bool
+    ensures { result == (unhandled == 0) }
+{
+    unhandled == 0
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn handler_depth_ok(d: u64) -> bool
+    ensures { result == (d <= 64) }
+{
+    d <= 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn resume_budget_ok(r: u64) -> bool
+    ensures { result == (r <= 1024) }
+{
+    r <= 1024
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn next_resume_count(r: u64) -> u64
+    requires { r < 1024 }
+    ensures { result == r + 1 && result <= 1024 }
+{
+    r + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn pure_leak_rejected(is_pure: bool, req_count: u64) -> bool
+    ensures { result == (!(is_pure && req_count > 0)) }
+{
+    !(is_pure && req_count > 0)
+}
+
+#[test]
+fn test_effect_kernel() {
+    assert!(effect_is_pure(0));
+    assert!(!effect_is_pure(1));
+    assert!(effect_all_handled(0));
+    assert!(handler_depth_ok(64));
+    assert!(!handler_depth_ok(65));
+    assert!(resume_budget_ok(1024));
+    assert_eq!(next_resume_count(5), 6);
+    assert!(!pure_leak_rejected(true, 1));
+    assert!(pure_leak_rejected(true, 0));
+    assert!(pure_leak_rejected(false, 2));
+}

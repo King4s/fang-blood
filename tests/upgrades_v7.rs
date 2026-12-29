@@ -31,19 +31,19 @@ fn temp_dir(tag: &str) -> PathBuf {
 fn v7_all_21_kernels_271_vcs_and_55_mcp_tools() {
     let (ok, count, vcs) = verify_embedded_kernels();
     assert!(ok);
-    assert_eq!(count, 53);
-    assert_eq!(vcs, 469);
+    assert_eq!(count, 58);
+    assert_eq!(vcs, 516);
 
     let doc = doctor(&ReConfig::from_env());
-    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(53)));
-    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(469)));
+    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(58)));
+    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(516)));
 
     let tools = tools_list();
     let total = match tools {
         JsonValue::Array(ref a) => a.len(),
         _ => 0,
     };
-    assert_eq!(total, 105);
+    assert_eq!(total, 110);
 }
 
 #[test]
@@ -227,8 +227,8 @@ fn v7_repl_and_watch_fbg() {
 fn v7_release_check_and_bench_diff() {
     let (ok, rep) = run_release_check(Path::new(".")).unwrap();
     assert!(ok, "release-check failed: {}", rep.to_json());
-    assert_eq!(rep.get("embedded_kernels"), Some(&JsonValue::Int(53)));
-    assert_eq!(rep.get("embedded_vcs"), Some(&JsonValue::Int(469)));
+    assert_eq!(rep.get("embedded_kernels"), Some(&JsonValue::Int(58)));
+    assert_eq!(rep.get("embedded_vcs"), Some(&JsonValue::Int(516)));
     assert_eq!(rep.get("lines_ok").and_then(|v| v.as_bool()), Some(true));
     assert_eq!(rep.get("secrets_ok").and_then(|v| v.as_bool()), Some(true));
 

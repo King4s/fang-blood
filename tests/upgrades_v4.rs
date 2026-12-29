@@ -213,8 +213,8 @@ fn v4_doctor_embedded_kernels_and_mcp_25_tools() {
     let cfg = ReConfig::from_env();
     let doc = doctor(&cfg);
     assert_eq!(doc.get("fang_kernel_cert_valid").and_then(|v| v.as_bool()), Some(true));
-    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(53)));
-    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(469)));
+    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(58)));
+    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(516)));
     assert!(doc.get("global_cache_dir").and_then(|v| v.as_str()).is_some());
 
     let tools = tools_list();
@@ -222,5 +222,5 @@ fn v4_doctor_embedded_kernels_and_mcp_25_tools() {
         JsonValue::Array(arr) => arr.len(),
         _ => 0,
     };
-    assert_eq!(count, 105);
+    assert_eq!(count, 110);
 }

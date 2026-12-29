@@ -117,6 +117,14 @@ pub fn parse_fbg(source: &str) -> Result<ParsedFbg, String> {
         let line: String = chars[line_start..line_end].iter().collect();
         let trimmed = line.trim();
 
+        if trimmed.starts_with("effect ") && trimmed.contains('{') {
+            let open_offset = line.find('{').map(|b| line[..b].chars().count()).unwrap_or(0);
+            let close = find_matching_brace(&chars, line_start + open_offset)
+                .ok_or_else(|| "unclosed effect block".to_string())?;
+            i = close + 1;
+            continue;
+        }
+
         if trimmed.starts_with("service ") && trimmed.contains('{') {
             let svc_name = trimmed
                 .trim_start_matches("service ")
@@ -426,7 +434,11 @@ fn run_single_provide_test(
         v3: crate::fbg_v3::FbgV3State::default(),
     };
 
+    let mut resume_count = 0u64;
     for stmt in &test.stmts {
+        if crate::fbg_effects::try_exec_handle_stmt(stmt, &mut resume_count)?.is_some() {
+            continue;
+        }
         if crate::fbg_v3::try_exec_v3_stmt(&mut ctx.v3, stmt)? {
             continue;
         }

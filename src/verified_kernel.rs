@@ -240,6 +240,31 @@ pub mod isa_kernel;
 #[path = "generated/peg_kernel.rs"]
 pub mod peg_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/effect_kernel.rs"]
+pub mod effect_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/fbg_codegen_kernel.rs"]
+pub mod fbg_codegen_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/http_server_kernel.rs"]
+pub mod http_server_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/sat_kernel.rs"]
+pub mod sat_kernel;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::manual_is_multiple_of
+)]
+#[path = "generated/ed25519_kernel.rs"]
+pub mod ed25519_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

@@ -203,6 +203,11 @@ pub fn build_document_symbols(source: &str) -> JsonValue {
 }
 
 fn publish_diagnostics(writer: &mut impl Write, uri: &str, src: &str) -> Result<(), String> {
+    let diags = if uri.ends_with(".fbg") {
+        crate::lsp_v10::build_fbg_diagnostics(src)
+    } else {
+        build_diagnostics(src)
+    };
     let notif = JsonValue::obj(vec![
         ("jsonrpc", JsonValue::Str("2.0".into())),
         ("method", JsonValue::Str("textDocument/publishDiagnostics".into())),
@@ -210,7 +215,7 @@ fn publish_diagnostics(writer: &mut impl Write, uri: &str, src: &str) -> Result<
             "params",
             JsonValue::obj(vec![
                 ("uri", JsonValue::Str(uri.to_string())),
-                ("diagnostics", build_diagnostics(src)),
+                ("diagnostics", diags),
             ]),
         ),
     ]);
@@ -248,6 +253,8 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                                     JsonValue::obj(vec![
                                         ("textDocumentSync", JsonValue::Int(1)),
                                         ("hoverProvider", JsonValue::Bool(true)),
+                                        ("definitionProvider", JsonValue::Bool(true)),
+                                        ("codeActionProvider", JsonValue::Bool(true)),
                                         ("documentSymbolProvider", JsonValue::Bool(true)),
                                         ("codeLensProvider", JsonValue::obj(vec![("resolveProvider", JsonValue::Bool(false))])),
                                     ]),
@@ -326,7 +333,15 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                         .and_then(|t| t.get("uri"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("");
+                    let line_0 = match params.and_then(|p| p.get("position")).and_then(|p| p.get("line")) {
+                        Some(JsonValue::Int(n)) if *n >= 0 => *n as usize, _ => 0,
+                    };
+                    let col_0 = match params.and_then(|p| p.get("position")).and_then(|p| p.get("character")) {
+                        Some(JsonValue::Int(n)) if *n >= 0 => *n as usize, _ => 0,
+                    };
                     let src = docs.get(uri).map(|s| s.as_str()).unwrap_or("");
+                    let fallback = build_hover_text(src);
+                    let rich = crate::lsp_v10::build_rich_hover(src, line_0, col_0, &fallback);
                     let resp = JsonValue::obj(vec![
                         ("jsonrpc", JsonValue::Str("2.0".into())),
                         ("id", id),
@@ -336,10 +351,40 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                                 "contents",
                                 JsonValue::obj(vec![
                                     ("kind", JsonValue::Str("markdown".into())),
-                                    ("value", JsonValue::Str(build_hover_text(src))),
+                                    ("value", JsonValue::Str(rich)),
                                 ]),
                             )]),
                         ),
+                    ]);
+                    write_lsp_message(&mut writer, &resp.to_json())?;
+                }
+            }
+            "textDocument/definition" => {
+                if let Some(id) = id {
+                    let uri = params.and_then(|p| p.get("textDocument")).and_then(|t| t.get("uri")).and_then(|v| v.as_str()).unwrap_or("");
+                    let line_0 = match params.and_then(|p| p.get("position")).and_then(|p| p.get("line")) {
+                        Some(JsonValue::Int(n)) if *n >= 0 => *n as usize, _ => 0,
+                    };
+                    let col_0 = match params.and_then(|p| p.get("position")).and_then(|p| p.get("character")) {
+                        Some(JsonValue::Int(n)) if *n >= 0 => *n as usize, _ => 0,
+                    };
+                    let src = docs.get(uri).map(|s| s.as_str()).unwrap_or("");
+                    let resp = JsonValue::obj(vec![
+                        ("jsonrpc", JsonValue::Str("2.0".into())),
+                        ("id", id),
+                        ("result", crate::lsp_v10::build_definition(uri, src, line_0, col_0)),
+                    ]);
+                    write_lsp_message(&mut writer, &resp.to_json())?;
+                }
+            }
+            "textDocument/codeAction" => {
+                if let Some(id) = id {
+                    let uri = params.and_then(|p| p.get("textDocument")).and_then(|t| t.get("uri")).and_then(|v| v.as_str()).unwrap_or("");
+                    let src = docs.get(uri).map(|s| s.as_str()).unwrap_or("");
+                    let resp = JsonValue::obj(vec![
+                        ("jsonrpc", JsonValue::Str("2.0".into())),
+                        ("id", id),
+                        ("result", crate::lsp_v10::build_code_actions(uri, src)),
                     ]);
                     write_lsp_message(&mut writer, &resp.to_json())?;
                 }

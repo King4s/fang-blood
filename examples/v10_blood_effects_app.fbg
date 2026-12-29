@@ -1,0 +1,34 @@
+// fang-blood v1.0.0 example: full Blood parity with algebraic effects, service, layer & verified Fang core.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn calc_total(qty: i64, unit_price: i64) -> i64
+    requires { qty >= 0 && qty <= 1000 && unit_price >= 0 && unit_price <= 10000 }
+    ensures { result == qty * unit_price && result >= 0 }
+{
+    qty * unit_price
+}
+
+effect Logger {
+    fn log(msg: String) -> String
+}
+
+service Orders {
+    fn status(id: String) -> String
+}
+
+layer Orders.Live: Orders {
+    fn status(id: String) -> String { "confirmed:{arg0}" }
+}
+
+provide_test "blood_v1_effects_and_service" {
+    provide { Orders.Live, Logger } {
+        let total = call calc_total(4, 250)
+        assert total == 1000
+        let st = service Orders.status("42")
+        assert st == "confirmed:42"
+        handle Logger.log("ok") with { Logger.log => resume("logged") }
+    }
+}

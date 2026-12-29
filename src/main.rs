@@ -99,6 +99,7 @@ fn print_usage() {
           flags [key] [bps] [uid] | template <tpl> <json> | redact <txt> | harness-gen <fg> <out>\n\
           lsm | btree | vm | tx-2pc | allocator | build-dag | merge3 | stream-win | petri | quota\n\
           aead | asn1 <hex> | net-pkt | huffman | isa-emu | bin-harden <bin> | peg | dedup | openapi <fg> | scoreboard\n\
+          fbg build <f> [--emit rust|exe] -o <d> | fbg check-effects <f> | serve [--port P] [--db WAL] | sat <n> <cnf> | x25519 <sk> [pk] | discover <q>\n\
           mcp\n\\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
@@ -240,6 +241,9 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
             Ok(ok)
         }
         "fbg" => {
+            if matches!(rest.first().map(|s| s.as_str()), Some("build" | "check-effects")) {
+                return fang_blood::cli_v13::try_run_v100("fbg", rest).unwrap();
+            }
             let file = if rest.first().map(|s| s.as_str()) == Some("run") { rest.get(1) } else { rest.first() }
                 .ok_or("usage: fang-blood fbg run <file.fbg>")?;
             let (ok, json) = run_fbg_file(Path::new(file))?;
@@ -416,7 +420,10 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                                         Some(res) => res,
                                         None => match fang_blood::cli_v12::try_run_v12(other, rest) {
                                             Some(res) => res,
-                                            None => Err(format!("unknown command '{}'", other)),
+                                            None => match fang_blood::cli_v13::try_run_v100(other, rest) {
+                                                Some(res) => res,
+                                                None => Err(format!("unknown command '{}'", other)),
+                                            },
                                         },
                                     },
                                 },

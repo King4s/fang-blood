@@ -1,6 +1,6 @@
 use fang::json::{parse_json, JsonValue};
 
-/// All 53 formally verified Fang kernels embedded for CWD-independent certification checks.
+/// All 58 formally verified Fang kernels embedded for CWD-independent certification checks.
 pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("blood_scheduler", include_bytes!("../fang_core/blood_scheduler.fg"), include_str!("../fang_core/blood_scheduler.cert.json")),
     ("ir_lifter_kernel", include_bytes!("../fang_core/ir_lifter_kernel.fg"), include_str!("../fang_core/ir_lifter_kernel.cert.json")),
@@ -55,6 +55,11 @@ pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("huffman_kernel", include_bytes!("../fang_core/huffman_kernel.fg"), include_str!("../fang_core/huffman_kernel.cert.json")),
     ("isa_kernel", include_bytes!("../fang_core/isa_kernel.fg"), include_str!("../fang_core/isa_kernel.cert.json")),
     ("peg_kernel", include_bytes!("../fang_core/peg_kernel.fg"), include_str!("../fang_core/peg_kernel.cert.json")),
+    ("effect_kernel", include_bytes!("../fang_core/effect_kernel.fg"), include_str!("../fang_core/effect_kernel.cert.json")),
+    ("fbg_codegen_kernel", include_bytes!("../fang_core/fbg_codegen_kernel.fg"), include_str!("../fang_core/fbg_codegen_kernel.cert.json")),
+    ("http_server_kernel", include_bytes!("../fang_core/http_server_kernel.fg"), include_str!("../fang_core/http_server_kernel.cert.json")),
+    ("sat_kernel", include_bytes!("../fang_core/sat_kernel.fg"), include_str!("../fang_core/sat_kernel.cert.json")),
+    ("ed25519_kernel", include_bytes!("../fang_core/ed25519_kernel.fg"), include_str!("../fang_core/ed25519_kernel.cert.json")),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

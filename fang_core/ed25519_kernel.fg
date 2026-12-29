@@ -1,0 +1,68 @@
+// Verified RFC 7748 X25519 scalar clamping & attestation kernel for fang-blood v1.0.0.
+
+pub const X25519_KEY_LEN: u64 = 32;
+pub const SIG_LEN: u64 = 64;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn x25519_key_ok(len: u64) -> bool
+    ensures { result == (len == 32) }
+{
+    len == 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sig_len_ok(len: u64) -> bool
+    ensures { result == (len == 64) }
+{
+    len == 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clamp_low_byte(b0: u64) -> u64
+    requires { b0 <= 255 }
+    ensures { result <= 255 && result % 8 == 0 }
+{
+    (b0 / 8) * 8
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clamp_high_byte(b31: u64) -> u64
+    requires { b31 <= 255 }
+    ensures { result >= 64 && result <= 127 }
+{
+    (b31 % 64) + 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn x25519_scalar_clamped(b0: u64, b31: u64) -> bool
+    requires { b0 <= 255 && b31 <= 255 }
+    ensures { result == ((b0 % 8 == 0) && b31 >= 64 && b31 <= 127) }
+{
+    (b0 % 8 == 0) && b31 >= 64 && b31 <= 127
+}
+
+#[test]
+fn test_ed25519_kernel() {
+    assert!(x25519_key_ok(32));
+    assert!(sig_len_ok(64));
+    assert_eq!(clamp_low_byte(0xff), 248);
+    assert_eq!(clamp_high_byte(0xff), 127);
+    assert_eq!(clamp_high_byte(0x00), 64);
+    assert!(x25519_scalar_clamped(248, 127));
+    assert!(!x25519_scalar_clamped(249, 127));
+}

@@ -1,0 +1,68 @@
+// Verified DPLL SAT-solver variable, clause & step-budget kernel for fang-blood v1.0.0.
+
+pub const MAX_SAT_VARS: u64 = 256;
+pub const MAX_SAT_CLAUSES: u64 = 4096;
+pub const MAX_SAT_DECISIONS: u64 = 100000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sat_vars_ok(n: u64) -> bool
+    ensures { result == (n >= 1 && n <= 256) }
+{
+    n >= 1 && n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sat_clauses_ok(n: u64) -> bool
+    ensures { result == (n <= 4096) }
+{
+    n <= 4096
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sat_var_in_range(v: u64, n: u64) -> bool
+    requires { n <= 256 }
+    ensures { result == (v >= 1 && v <= n) }
+{
+    v >= 1 && v <= n
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sat_budget_ok(steps: u64) -> bool
+    ensures { result == (steps < 100000) }
+{
+    steps < 100000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sat_next_step(steps: u64) -> u64
+    requires { steps < 100000 }
+    ensures { result == steps + 1 && result <= 100000 }
+{
+    steps + 1
+}
+
+#[test]
+fn test_sat_kernel() {
+    assert!(sat_vars_ok(10));
+    assert!(!sat_vars_ok(0));
+    assert!(sat_clauses_ok(100));
+    assert!(sat_var_in_range(3, 5));
+    assert!(!sat_var_in_range(6, 5));
+    assert!(sat_budget_ok(0));
+    assert_eq!(sat_next_step(10), 11);
+}

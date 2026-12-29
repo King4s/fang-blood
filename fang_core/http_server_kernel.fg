@@ -1,0 +1,68 @@
+// Verified live HTTP/1.1 server & disk WAL bounds kernel for fang-blood v1.0.0.
+
+pub const MAX_HTTP_REQ_BYTES: u64 = 1048576;
+pub const MAX_HTTP_CONNS: u64 = 1024;
+pub const MAX_WAL_FILE_BYTES: u64 = 67108864;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn http_req_size_ok(n: u64) -> bool
+    ensures { result == (n >= 1 && n <= 1048576) }
+{
+    n >= 1 && n <= 1048576
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn http_status_valid(code: u64) -> bool
+    ensures { result == (code >= 100 && code <= 599) }
+{
+    code >= 100 && code <= 599
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn http_port_valid(port: u64) -> bool
+    ensures { result == (port <= 65535) }
+{
+    port <= 65535
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wal_file_size_ok(sz: u64) -> bool
+    ensures { result == (sz <= 67108864) }
+{
+    sz <= 67108864
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn http_conns_remaining(handled: u64, max_req: u64) -> u64
+    requires { handled <= max_req && max_req <= 1024 }
+    ensures { result == max_req - handled && result <= max_req }
+{
+    max_req - handled
+}
+
+#[test]
+fn test_http_server_kernel() {
+    assert!(http_req_size_ok(512));
+    assert!(!http_req_size_ok(0));
+    assert!(http_status_valid(200));
+    assert!(!http_status_valid(99));
+    assert!(http_port_valid(8080));
+    assert!(!http_port_valid(70000));
+    assert!(wal_file_size_ok(4096));
+    assert_eq!(http_conns_remaining(3, 10), 7);
+}

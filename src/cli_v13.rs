@@ -1,0 +1,101 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::net::TcpListener;
+use std::path::Path;
+
+use fang::json::JsonValue;
+
+use crate::crypto_merkle::bytes_to_hex;
+use crate::curve25519_sig::{x25519, x25519_basepoint};
+use crate::fbg_compiler::compile_fbg_to_native;
+use crate::fbg_effects::check_fbg_effects;
+use crate::live_runtime::{serve_http_requests, PersistentSqlDb};
+use crate::mcp_discover::{discover_tools, parse_cnf_str};
+use crate::sat_solver::solve_cnf;
+
+fn flag_val(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+fn parse_hex32(hex: &str) -> Result<[u8; 32], String> {
+    let clean: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+    if clean.len() != 64 { return Err("expected 64 hex chars (32 bytes)".into()); }
+    let mut out = [0u8; 32];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&clean[i * 2..i * 2 + 2], 16).map_err(|_| "invalid hex byte")?;
+    }
+    Ok(out)
+}
+
+/// Dispatches v1.0.0 CLI subcommands (`fbg build|check-effects`, `serve`, `sat`, `x25519`, `discover`).
+pub fn try_run_v100(cmd: &str, rest: &[String]) -> Option<Result<bool, String>> {
+    match cmd {
+        "fbg" if rest.first().map(|s| s.as_str()) == Some("build") => Some(match rest.get(1) {
+            Some(fp) => {
+                let emit = flag_val(rest, "--emit").unwrap_or_else(|| "exe".into());
+                let out_dir = flag_val(rest, "-o").unwrap_or_else(|| "dist/fbg".into());
+                compile_fbg_to_native(Path::new(fp), &emit, Path::new(&out_dir)).map(|(ok, j)| {
+                    println!("{}", j.to_json());
+                    ok
+                })
+            }
+            None => Err("usage: fang-blood fbg build <app.fbg> [--emit rust|exe] -o <dir>".into()),
+        }),
+        "fbg" if rest.first().map(|s| s.as_str()) == Some("check-effects") => Some(match rest.get(1) {
+            Some(fp) => fs::read_to_string(fp)
+                .map_err(|e| format!("failed reading '{}': {}", fp, e))
+                .and_then(|s| check_fbg_effects(&s))
+                .map(|(ok, j)| { println!("{}", j.to_json()); ok }),
+            None => Err("usage: fang-blood fbg check-effects <app.fbg>".into()),
+        }),
+        "serve" => {
+            let port: u16 = flag_val(rest, "--port").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let max_req: usize = flag_val(rest, "--max-requests").and_then(|s| s.parse().ok()).unwrap_or(1);
+            let db_path = flag_val(rest, "--db");
+            let addr = format!("127.0.0.1:{}", port);
+            Some(TcpListener::bind(&addr).map_err(|e| e.to_string()).and_then(|listener| {
+                let bound = listener.local_addr().map_err(|e| e.to_string())?;
+                eprintln!("fang-blood serving on http://{}", bound);
+                let mut routes = BTreeMap::new();
+                let health = format!("{{\"ok\":true,\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"));
+                routes.insert("GET /health".into(), (200u16, health));
+                if let Some(dp) = db_path {
+                    let db = PersistentSqlDb::open(Path::new(&dp))?;
+                    routes.insert("GET /db/info".into(), (200u16, format!("{{\"replayed\":{},\"wal_bytes\":{}}}", db.replayed_frames, db.wal_bytes())));
+                }
+                serve_http_requests(&listener, &routes, max_req).map(|j| { println!("{}", j.to_json()); true })
+            }))
+        }
+        "sat" => Some(match (rest.first(), rest.get(1)) {
+            (Some(nv_s), Some(raw)) => nv_s.parse::<usize>().map_err(|_| "invalid num_vars".into())
+                .and_then(|nv| parse_cnf_str(raw).and_then(|cl| solve_cnf(nv, &cl)))
+                .map(|j| { println!("{}", j.to_json()); true }),
+            _ => Err("usage: fang-blood sat <num_vars> \"1 2;-1 3\"".into()),
+        }),
+        "x25519" => Some(match rest.first() {
+            Some(ph) => parse_hex32(ph).and_then(|sk| {
+                let pk = x25519_basepoint(&sk);
+                let shared = match rest.get(1) {
+                    Some(peer) => JsonValue::Str(bytes_to_hex(&x25519(&sk, &parse_hex32(peer)?))),
+                    None => JsonValue::Null,
+                };
+                println!("{}", JsonValue::obj(vec![
+                    ("ok", JsonValue::Bool(true)),
+                    ("public_key_hex", JsonValue::Str(bytes_to_hex(&pk))),
+                    ("shared_secret_hex", shared),
+                ]).to_json());
+                Ok(true)
+            }),
+            None => Err("usage: fang-blood x25519 <priv_hex> [peer_pub_hex]".into()),
+        }),
+        "discover" => Some(match rest.first() {
+            Some(intent) => {
+                let top_k = flag_val(rest, "--top-k").and_then(|s| s.parse().ok()).unwrap_or(6);
+                println!("{}", discover_tools(intent, top_k).to_json());
+                Ok(true)
+            }
+            None => Err("usage: fang-blood discover <intent> [--top-k N]".into()),
+        }),
+        _ => None,
+    }
+}
