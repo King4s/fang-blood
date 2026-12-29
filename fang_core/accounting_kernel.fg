@@ -1,0 +1,47 @@
+// Verified double-entry accounting balance kernel for fang-blood v0.9.0.
+
+pub const MAX_POSTING_ABS: i64 = 1000000000;
+pub const MAX_LEGS: u64 = 64;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn posting_legs_ok(n: u64) -> bool
+    ensures { result == (n >= 2 && n <= 64) }
+{
+    n >= 2 && n <= 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn ledger_balanced(debit_sum: i64, credit_sum: i64) -> bool
+    ensures { result == (debit_sum == credit_sum) }
+{
+    debit_sum == credit_sum
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn net_balance(debit_sum: i64, credit_sum: i64) -> i64
+    requires {
+        debit_sum >= -1000000000 && debit_sum <= 1000000000
+        && credit_sum >= -1000000000 && credit_sum <= 1000000000
+    }
+    ensures { result == debit_sum - credit_sum }
+{
+    debit_sum - credit_sum
+}
+
+#[test]
+fn test_accounting_kernel() {
+    assert!(posting_legs_ok(2));
+    assert!(!posting_legs_ok(1));
+    assert!(ledger_balanced(500, 500));
+    assert!(!ledger_balanced(500, 499));
+    assert_eq!(net_balance(500, 300), 200);
+}

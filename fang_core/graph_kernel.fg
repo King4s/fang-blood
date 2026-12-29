@@ -1,0 +1,47 @@
+// Verified weighted graph bounds & relaxation kernel for fang-blood v0.10.0.
+
+pub const MAX_NODES: u64 = 1024;
+pub const MAX_EDGES: u64 = 8192;
+pub const MAX_WEIGHT: u64 = 1000000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn node_id_ok(id: u64, n: u64) -> bool
+    requires { n <= 1024 }
+    ensures { result == (id < n) }
+{
+    id < n
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn edge_weight_ok(w: u64) -> bool
+    ensures { result == (w <= 1000000000) }
+{
+    w <= 1000000000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn relax_dist(dist_u: u64, w: u64, dist_v: u64) -> u64
+    requires { dist_u <= 1000000000 && w <= 1000000000 && dist_v <= 2000000000 }
+    ensures { result <= dist_v && result <= dist_u + w }
+{
+    let cand = dist_u + w;
+    if cand < dist_v { cand } else { dist_v }
+}
+
+#[test]
+fn test_graph_kernel() {
+    assert!(node_id_ok(3, 10));
+    assert!(!node_id_ok(10, 10));
+    assert!(edge_weight_ok(100));
+    assert_eq!(relax_dist(10, 5, 20), 15);
+    assert_eq!(relax_dist(10, 5, 12), 12);
+}

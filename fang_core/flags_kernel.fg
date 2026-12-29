@@ -1,0 +1,42 @@
+// Verified feature-flag bucketing & kill-switch kernel for fang-blood v0.10.0.
+
+pub const BPS_SCALE: u64 = 10000;
+pub const MAX_FLAG_RULES: u64 = 256;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bucket_from_hash(h: u64) -> u64
+    ensures { result < 10000 }
+{
+    h % 10000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn rollout_enabled(bucket: u64, pct_bps: u64, kill_switch: bool) -> bool
+    requires { bucket < 10000 && pct_bps <= 10000 }
+    ensures {
+        (kill_switch ==> !result)
+        && ((!kill_switch && pct_bps == 10000) ==> result)
+        && ((!kill_switch && pct_bps == 0) ==> !result)
+    }
+{
+    if kill_switch {
+        false
+    } else {
+        bucket < pct_bps
+    }
+}
+
+#[test]
+fn test_flags_kernel() {
+    assert_eq!(bucket_from_hash(12345), 2345);
+    assert!(!rollout_enabled(100, 10000, true));
+    assert!(rollout_enabled(9999, 10000, false));
+    assert!(!rollout_enabled(0, 0, false));
+    assert!(rollout_enabled(499, 500, false));
+}

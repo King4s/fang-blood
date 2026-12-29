@@ -1,0 +1,47 @@
+// Verified decision-table rule & overlap kernel for fang-blood v0.9.0.
+
+pub const MAX_DT_RULES: u64 = 256;
+pub const DT_FIRST_HIT: u64 = 0;
+pub const DT_UNIQUE: u64 = 1;
+pub const DT_COLLECT: u64 = 2;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dt_rule_count_ok(n: u64) -> bool
+    ensures { result == (n <= 256) }
+{
+    n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn range_valid(lo: i64, hi: i64) -> bool
+    ensures { result == (lo <= hi) }
+{
+    lo <= hi
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn ranges_overlap(a_lo: i64, a_hi: i64, b_lo: i64, b_hi: i64) -> bool
+    requires { a_lo <= a_hi && b_lo <= b_hi }
+    ensures { result == (a_lo <= b_hi && b_lo <= a_hi) }
+{
+    a_lo <= b_hi && b_lo <= a_hi
+}
+
+#[test]
+fn test_decision_kernel() {
+    assert!(dt_rule_count_ok(256));
+    assert!(!dt_rule_count_ok(257));
+    assert!(range_valid(1, 5));
+    assert!(!range_valid(6, 5));
+    assert!(ranges_overlap(1, 10, 5, 15));
+    assert!(!ranges_overlap(1, 4, 5, 10));
+}

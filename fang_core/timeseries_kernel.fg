@@ -1,0 +1,50 @@
+// Verified timeseries window, percentile & EMA kernel for fang-blood v0.9.0.
+
+pub const MAX_SERIES_LEN: u64 = 100000;
+pub const MAX_WINDOW: u64 = 1024;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn window_ok(w: u64, n: u64) -> bool
+    ensures { result == (w >= 1 && w <= 1024 && w <= n) }
+{
+    w >= 1 && w <= 1024 && w <= n
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn percentile_index(n: u64, p: u64) -> u64
+    requires { n >= 1 && n <= 100000 && p <= 100 }
+    ensures { result < n }
+{
+    let idx = ((n - 1) * p) / 100;
+    if idx >= n { n - 1 } else { idx }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn ema_step(prev_x100: i64, val_x100: i64, alpha_pct: i64) -> i64
+    requires {
+        prev_x100 >= -10000000 && prev_x100 <= 10000000
+        && val_x100 >= -10000000 && val_x100 <= 10000000
+        && alpha_pct >= 0 && alpha_pct <= 100
+    }
+    ensures { result == (alpha_pct * val_x100 + (100 - alpha_pct) * prev_x100) / 100 }
+{
+    (alpha_pct * val_x100 + (100 - alpha_pct) * prev_x100) / 100
+}
+
+#[test]
+fn test_timeseries_kernel() {
+    assert!(window_ok(5, 10));
+    assert!(!window_ok(11, 10));
+    assert_eq!(percentile_index(101, 95), 95);
+    assert_eq!(percentile_index(1, 99), 0);
+    assert_eq!(ema_step(1000, 2000, 50), 1500);
+}

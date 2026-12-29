@@ -1,0 +1,45 @@
+// Verified DFA automata & lexer bounds kernel for fang-blood v0.10.0.
+
+pub const MAX_DFA_STATES: u64 = 512;
+pub const MAX_INPUT_LEN: u64 = 65536;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dfa_state_ok(s: u64, count: u64) -> bool
+    requires { count <= 512 }
+    ensures { result == (s < count) }
+{
+    s < count
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dfa_step_budget_ok(step: u64, len: u64) -> bool
+    requires { len <= 65536 }
+    ensures { result == (step <= len) }
+{
+    step <= len
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn token_span_ok(start: u64, end: u64, total: u64) -> bool
+    ensures { result == (start <= end && end <= total) }
+{
+    start <= end && end <= total
+}
+
+#[test]
+fn test_automata_kernel() {
+    assert!(dfa_state_ok(0, 10));
+    assert!(!dfa_state_ok(10, 10));
+    assert!(dfa_step_budget_ok(5, 10));
+    assert!(token_span_ok(2, 5, 10));
+    assert!(!token_span_ok(6, 5, 10));
+}

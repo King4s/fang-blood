@@ -1,0 +1,54 @@
+// Verified DAG formula & integer constraint-solver bounds kernel for fang-blood v0.9.0.
+
+pub const MAX_CELLS: u64 = 512;
+pub const MAX_SOLVER_STEPS: u64 = 10000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cell_count_ok(n: u64) -> bool
+    ensures { result == (n <= 512) }
+{
+    n <= 512
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn domain_nonempty(lo: i64, hi: i64) -> bool
+    ensures { result == (lo <= hi) }
+{
+    lo <= hi
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn narrow_upper(hi: i64, ub: i64) -> i64
+    ensures { result <= hi && result <= ub }
+{
+    if ub < hi { ub } else { hi }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn narrow_lower(lo: i64, lb: i64) -> i64
+    ensures { result >= lo && result >= lb }
+{
+    if lb > lo { lb } else { lo }
+}
+
+#[test]
+fn test_solver_kernel() {
+    assert!(cell_count_ok(512));
+    assert!(!cell_count_ok(513));
+    assert!(domain_nonempty(0, 10));
+    assert!(!domain_nonempty(11, 10));
+    assert_eq!(narrow_upper(100, 40), 40);
+    assert_eq!(narrow_lower(0, 15), 15);
+}

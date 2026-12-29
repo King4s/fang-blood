@@ -430,6 +430,9 @@ fn run_single_provide_test(
         if crate::fbg_v3::try_exec_v3_stmt(&mut ctx.v3, stmt)? {
             continue;
         }
+        if crate::fbg_v4::try_exec_v4_stmt(ctx.checked, stmt)? {
+            continue;
+        }
         if let Some(rest) = stmt.strip_prefix("let ") {
             let (name, expr) = rest
                 .split_once('=')
@@ -511,7 +514,9 @@ fn run_single_provide_test(
 pub fn run_fbg_file(path: &Path) -> Result<(bool, JsonValue), String> {
     let raw = fs::read_to_string(path)
         .map_err(|e| format!("failed to read '{}': {}", path.display(), e))?;
-    let parsed = parse_fbg(&raw)?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let expanded = crate::fbg_v4::expand_fbg_imports(&raw, base_dir)?;
+    let parsed = parse_fbg(&expanded)?;
     let checked = fang::check_source(&parsed.fang_source).map_err(|diags| {
         diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ")
     })?;

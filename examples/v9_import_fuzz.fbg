@@ -1,0 +1,19 @@
+// fang-blood v0.9.0 example: .fbg v4 imports, fuzz_prop & expect_err.
+import "lock_protocol.fg"
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn is_valid_page(p: i64) -> bool {
+    p >= 1 && p <= 256
+}
+
+provide_test "v9_import_fuzz_and_expect_err" {
+    provide { FakeClock } {
+        let clamped = call clamp_page_size(500)
+        assert clamped == 256
+        fuzz_prop("clamp_page_size", 25, 42)
+        expect_err("is_valid_page", 999)
+    }
+}

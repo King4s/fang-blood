@@ -1,0 +1,59 @@
+// Verified DRR fair-queueing & leaky bucket kernel for fang-blood v0.10.0.
+
+pub const MAX_QUEUES: u64 = 64;
+pub const MAX_QUANTUM: u64 = 1000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn drr_credit_add(deficit: u64, quantum: u64) -> u64
+    requires { deficit <= 1000000 && quantum <= 1000000 }
+    ensures { result == deficit + quantum && result >= deficit }
+{
+    deficit + quantum
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn drr_can_send(deficit: u64, pkt_len: u64) -> bool
+    ensures { result == (pkt_len >= 1 && deficit >= pkt_len) }
+{
+    pkt_len >= 1 && deficit >= pkt_len
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn drr_after_send(deficit: u64, pkt_len: u64) -> u64
+    requires { pkt_len >= 1 && deficit >= pkt_len }
+    ensures { result == deficit - pkt_len && result < deficit }
+{
+    deficit - pkt_len
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn leaky_level(level: u64, leaked: u64, incoming: u64, cap: u64) -> u64
+    requires { level <= 1000000 && incoming <= 1000000 && cap <= 1000000 }
+    ensures { result <= cap }
+{
+    let zero: u64 = 0;
+    let after_leak: u64 = if leaked >= level { zero } else { level - leaked };
+    let total: u64 = after_leak + incoming;
+    if total > cap { cap } else { total }
+}
+
+#[test]
+fn test_fairq_kernel() {
+    assert_eq!(drr_credit_add(10, 50), 60);
+    assert!(drr_can_send(60, 40));
+    assert_eq!(drr_after_send(60, 40), 20);
+    assert_eq!(leaky_level(50, 20, 100, 80), 80);
+    assert_eq!(leaky_level(10, 50, 5, 80), 5);
+}

@@ -117,6 +117,60 @@ pub mod scanner_kernel;
 #[path = "generated/policy_kernel.rs"]
 pub mod policy_kernel;
 
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::manual_clamp
+)]
+#[path = "generated/search_kernel.rs"]
+pub mod search_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/solver_kernel.rs"]
+pub mod solver_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/timeseries_kernel.rs"]
+pub mod timeseries_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/accounting_kernel.rs"]
+pub mod accounting_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/decision_kernel.rs"]
+pub mod decision_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/geo_kernel.rs"]
+pub mod geo_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/graph_kernel.rs"]
+pub mod graph_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/dsp_kernel.rs"]
+pub mod dsp_kernel;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::implicit_saturating_sub
+)]
+#[path = "generated/fairq_kernel.rs"]
+pub mod fairq_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/automata_kernel.rs"]
+pub mod automata_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/flags_kernel.rs"]
+pub mod flags_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

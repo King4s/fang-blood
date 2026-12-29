@@ -1,0 +1,54 @@
+// Verified geo-spatial bounds & bbox kernel for fang-blood v0.10.0.
+
+pub const MAX_GEOHASH_PREC: u64 = 12;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lat_micro_ok(lat: i64) -> bool
+    ensures { result == (lat >= -90000000 && lat <= 90000000) }
+{
+    lat >= -90000000 && lat <= 90000000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lon_micro_ok(lon: i64) -> bool
+    ensures { result == (lon >= -180000000 && lon <= 180000000) }
+{
+    lon >= -180000000 && lon <= 180000000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn geohash_prec_ok(p: u64) -> bool
+    ensures { result == (p >= 1 && p <= 12) }
+{
+    p >= 1 && p <= 12
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bbox_contains(x: i64, y: i64, x0: i64, y0: i64, x1: i64, y1: i64) -> bool
+    ensures { result == (x >= x0 && x <= x1 && y >= y0 && y <= y1) }
+{
+    x >= x0 && x <= x1 && y >= y0 && y <= y1
+}
+
+#[test]
+fn test_geo_kernel() {
+    assert!(lat_micro_ok(55676100));
+    assert!(!lat_micro_ok(95000000));
+    assert!(lon_micro_ok(12568300));
+    assert!(geohash_prec_ok(7));
+    assert!(!geohash_prec_ok(13));
+    assert!(bbox_contains(5, 5, 0, 0, 10, 10));
+    assert!(!bbox_contains(11, 5, 0, 0, 10, 10));
+}

@@ -1,0 +1,44 @@
+// Verified DSP FFT & matrix dimension kernel for fang-blood v0.10.0.
+
+pub const MAX_FFT_N: u64 = 4096;
+pub const MAX_MAT_DIM: u64 = 64;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn fft_size_ok(n: u64) -> bool
+    ensures { result == (n >= 2 && n <= 4096) }
+{
+    n >= 2 && n <= 4096
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mat_dim_ok(r: u64, c: u64) -> bool
+    ensures { result == (r >= 1 && r <= 64 && c >= 1 && c <= 64) }
+{
+    r >= 1 && r <= 64 && c >= 1 && c <= 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mat_mul_compat(a_cols: u64, b_rows: u64) -> bool
+    ensures { result == (a_cols >= 1 && a_cols <= 64 && a_cols == b_rows) }
+{
+    a_cols >= 1 && a_cols <= 64 && a_cols == b_rows
+}
+
+#[test]
+fn test_dsp_kernel() {
+    assert!(fft_size_ok(256));
+    assert!(!fft_size_ok(1));
+    assert!(mat_dim_ok(4, 4));
+    assert!(!mat_dim_ok(0, 4));
+    assert!(mat_mul_compat(3, 3));
+    assert!(!mat_mul_compat(3, 4));
+}

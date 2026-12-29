@@ -93,7 +93,11 @@ fn print_usage() {
           crypto hmac|hkdf|pbkdf2|merkle <args...> | crdt laws|gcounter|lww <args...>\n\
           workflow <spec.json> [--mermaid] | yara <binary> [--strings] | policy eval|audit <p.json>\n\
           fuzz-corpus list|add|shrink <args...> | arch-map [dir] [-o arch.html]\n\
-          mcp\n\
+          search <q> | expr-solve <json> | timeseries <csv> | accounting [cents] | decision-table | bin-cfg <bin>\n\
+          chaos-net | context-pack <q> | sbom [-o sbom.json]\n\
+          geo hash|dist ... | graph | dsp <a> <b> | fairq | dfa-lex <txt> | schema-evo <o> <n>\n\
+          flags [key] [bps] [uid] | template <tpl> <json> | redact <txt> | harness-gen <fg> <out>\n\
+          mcp\n\\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
     );
@@ -402,7 +406,13 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                         Some(res) => res,
                         None => match fang_blood::cli_v8::try_run_v8(other, rest) {
                             Some(res) => res,
-                            None => Err(format!("unknown command '{}'", other)),
+                            None => match fang_blood::cli_v9::try_run_v9(other, rest) {
+                                Some(res) => res,
+                                None => match fang_blood::cli_v10::try_run_v10(other, rest) {
+                                    Some(res) => res,
+                                    None => Err(format!("unknown command '{}'", other)),
+                                },
+                            },
                         },
                     },
                 },

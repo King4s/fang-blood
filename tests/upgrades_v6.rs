@@ -28,12 +28,12 @@ fn temp_dir(tag: &str) -> PathBuf {
 fn v6_all_sixteen_fang_kernels_and_45_mcp_tools() {
     let (ok, count, vcs) = verify_embedded_kernels();
     assert!(ok);
-    assert_eq!(count, 26);
-    assert_eq!(vcs, 305);
+    assert_eq!(count, 37);
+    assert_eq!(vcs, 385);
     let doc = doctor(&ReConfig::from_env());
-    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(26)));
-    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(305)));
-    assert_eq!(match tools_list() { JsonValue::Array(a) => a.len(), _ => 0 }, 65);
+    assert_eq!(doc.get("embedded_kernels"), Some(&JsonValue::Int(37)));
+    assert_eq!(doc.get("embedded_vcs"), Some(&JsonValue::Int(385)));
+    assert_eq!(match tools_list() { JsonValue::Array(a) => a.len(), _ => 0 }, 85);
 }
 
 #[test]
