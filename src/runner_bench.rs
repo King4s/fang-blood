@@ -12,8 +12,12 @@ use fang::prover::SolverMode;
 use crate::workspace::global_cache_dir;
 
 /// Blood-style `run`: SMT-verifies `file`, compiles a cached standalone native
-/// binary via `RustNativeBackend`, executes it, and returns structured JSON.
-pub fn run_native(file: &Path, release: bool) -> Result<(bool, JsonValue), String> {
+/// binary via `RustNativeBackend`, executes it with optional arguments, and returns structured JSON.
+pub fn run_native_with_args(
+    file: &Path,
+    release: bool,
+    extra_args: &[String],
+) -> Result<(bool, JsonValue), String> {
     let (files, checked) = fang::check_file(file).map_err(|(_, diags)| {
         diags
             .iter()
@@ -72,6 +76,7 @@ pub fn run_native(file: &Path, release: bool) -> Result<(bool, JsonValue), Strin
 
     let run_start = Instant::now();
     let output = Command::new(&bin_path)
+        .args(extra_args)
         .output()
         .map_err(|e| format!("failed to execute '{}': {}", bin_path.display(), e))?;
     let run_ms = run_start.elapsed().as_millis() as i64;
@@ -93,6 +98,10 @@ pub fn run_native(file: &Path, release: bool) -> Result<(bool, JsonValue), Strin
             ("stderr", JsonValue::Str(String::from_utf8_lossy(&output.stderr).into_owned())),
         ]),
     ))
+}
+
+pub fn run_native(file: &Path, release: bool) -> Result<(bool, JsonValue), String> {
+    run_native_with_args(file, release, &[])
 }
 
 /// Measures parse/typecheck, SMT verification, and interpreter runtime of each

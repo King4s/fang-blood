@@ -3,16 +3,17 @@ name: fang-blood
 description: Unified Fang-First verified systems builder combining Blood-style effects, model checking, actor simulation, incremental workspace caching, native execution, and Zword+REA binary reconstruction.
 ---
 
-# fang-blood (`v0.4.0`)
+# fang-blood (`v0.5.0`)
 
-Zero-dependency Rust + Fang AI toolchain (25 MCP tools, `#![forbid(unsafe_code)]`, 8 formally verified Fang kernels, 125/125 VCs).
+Zero-dependency Rust + Fang AI toolchain (35 MCP tools, `#![forbid(unsafe_code)]`, 11 formally verified Fang kernels, 165/165 VCs).
 
 ## End-to-End AI Workflow
 
-1. **Inspect & Extract:** `fb_re_inspect` → `fb_re_extract` (uses persistent Zword session; lifts pure C incl. compound assignments & ternaries or emits honest `contract_stub` with real `block_count`/`instruction_count`).
-2. **Synthesize Spec, Parity & Repair:** `fb_synthesize_spec` (tight interval oracle from emulation or samples) → `fb_re_parity` (differential Zword emulation) → `fb_repair` (auto-synthesizes missing `requires`/`decreases`).
-3. **Prove & Guard:** `fb_check`, `fb_test_changed` (prop-test cache-skip fast path), `fb_contract_diff`, `fb_mutate`, `fb_model_check` (parent-pointer BFS, deadlocks, `eventually`, Mermaid `stateDiagram-v2`), `fb_actor_sim`, `fb_provide_sim`, `fb_fbg_run` (`let`, parameterized layers, `table`, `tape.pick`).
-4. **Certify & Ship:** `fb_ledger` → `fb_cert_bundle` (Merkle SHA-256 attestation) → `fb_report` (HTML dashboard) → `fb_build` / `fb_run` / `fb_re_crate`.
+1. **Discover & Guide:** `fb_guide`, `fb_pkg` (`search`/`add`/`lock`/`why`), `fb_map`, `fb_show` (`--docs`/`--callers`/`--expanded`), `fb_grep_jq` (`grep`/`fd`/`jq`).
+2. **Inspect & Extract:** `fb_re_inspect` → `fb_re_extract` (persistent Zword session; pure C lift incl. compound assignments & ternaries or honest `contract_stub`).
+3. **Synthesize Spec, Parity & Repair:** `fb_synthesize_spec` → `fb_re_parity` → `fb_repair`.
+4. **Prove, SQL & Guard:** `fb_check`, `fb_test_changed` (`--list`/`-k`/`--failed`/`--last`/`--slowest`/`--seeds`/`--fuzz`/`fb1_` replay/`--trace`), `fb_lint` (`--dead`/`--fix`), `fb_sql` (`MemSql`), `fb_contract_diff`, `fb_mutate`, `fb_model_check` (parent-pointer BFS + Mermaid `stateDiagram-v2`), `fb_actor_sim`, `fb_provide_sim`, `fb_fbg_run`.
+5. **Profile, Cache, Certify & Ship:** `fb_profile`, `fb_cache` (`status`/`prune` 85% LRU), `fb_std` (RLE, CRC32, Base64, Hex, regex, diff, fuzzy, CSV, TOML, URL, SemVer, UUID), `fb_ledger` → `fb_cert_bundle` → `fb_report` → `fb_build` (`--emit exe|staticlib|cdylib|wasm-opt`) / `fb_run` / `fb_re_crate`.
 
 ## Verified Fang Kernels (`fang_core/*.fg`)
 
@@ -24,3 +25,6 @@ Zero-dependency Rust + Fang AI toolchain (25 MCP tools, `#![forbid(unsafe_code)]
 - `semver_graph.fg` — DAG Kahn step/cycle guards, transitive cache validity
 - `bfs_parent_kernel.fg` — parent-pointer BFS trace step bounds & graph edge budget
 - `cache_policy.fg` — prop-test cache-skip policy & parallel workspace worker bounds
+- `sql_kernel.fg` — SQL row/column caps, LIMIT clamping, i64 comparison safety
+- `cache_pruner.fg` — 85% high-water LRU cache eviction target & saturating subtract
+- `codec_kernel.fg` — Base64 output length, SemVer cmp/caret rules, RLE run bounds

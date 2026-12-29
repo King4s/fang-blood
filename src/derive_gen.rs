@@ -157,13 +157,105 @@ fn emit_json_parser_helper() -> &'static str {
 
 fn emit_struct_code(st: &DerivedStruct) -> String {
     let mut out = String::new();
-    out.push_str(&format!("#[derive(Debug, Clone, PartialEq)]\npub struct {} {{\n", st.name));
+    let has = |k: &str| st.derives.iter().any(|d| d.eq_ignore_ascii_case(k));
+    let has_float = st.fields.iter().any(|(_, t)| t == "f64" || t == "f32");
+    let has_string = st.fields.iter().any(|(_, t)| t == "String");
+
+    let mut rust_derives = vec!["Debug", "Clone", "PartialEq"];
+    if has("Eq") && !has_float {
+        rust_derives.push("Eq");
+    }
+    if has("Copy") && !has_string {
+        rust_derives.push("Copy");
+    }
+    out.push_str(&format!(
+        "#[derive({})]\npub struct {} {{\n",
+        rust_derives.join(", "),
+        st.name
+    ));
     for (fname, ftype) in &st.fields {
         out.push_str(&format!("    pub {}: {},\n", fname, ftype));
     }
     out.push_str("}\n\n");
 
-    let has = |k: &str| st.derives.iter().any(|d| d.eq_ignore_ascii_case(k));
+    if has("Show") {
+        let fmt_parts: Vec<String> = st
+            .fields
+            .iter()
+            .map(|(n, _)| format!("{n}: {{}}", n = n))
+            .collect();
+        let arg_parts: Vec<String> = st.fields.iter().map(|(n, _)| format!("self.{}", n)).collect();
+        out.push_str(&format!(
+            "impl std::fmt::Display for {} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        write!(f, \"{} {{{{ {} }}}}\", {})\n    }}\n}}\n\n",
+            st.name,
+            st.name,
+            fmt_parts.join(", "),
+            arg_parts.join(", ")
+        ));
+    }
+
+    if has("SqlRow") {
+        let tbl = format!("{}s", st.name.to_ascii_lowercase());
+        let col_defs: Vec<String> = st
+            .fields
+            .iter()
+            .map(|(n, t)| {
+                let sql_t = match t.as_str() {
+                    "String" => "TEXT",
+                    "bool" => "INTEGER",
+                    "f64" => "REAL",
+                    _ => "INTEGER",
+                };
+                format!("{} {}", n, sql_t)
+            })
+            .collect();
+        let col_names: Vec<String> = st.fields.iter().map(|(n, _)| n.clone()).collect();
+        let val_fmts: Vec<String> = st
+            .fields
+            .iter()
+            .map(|(n, t)| match t.as_str() {
+                "String" => format!("format!(\"'{{}}'\", self.{}.replace('\\'', \"''\"))", n),
+                "bool" => format!("if self.{} {{ \"1\".to_string() }} else {{ \"0\".to_string() }}", n),
+                _ => format!("self.{}.to_string()", n),
+            })
+            .collect();
+        out.push_str(&format!(
+            "impl {name} {{\n\
+                pub fn table_name() -> &'static str {{ \"{tbl}\" }}\n\
+                pub fn create_table_sql() -> String {{ \"CREATE TABLE {tbl} ({cols})\".to_string() }}\n\
+                pub fn insert_sql(&self) -> String {{\n\
+                    let vals = vec![{vals}];\n\
+                    format!(\"INSERT INTO {tbl} ({col_list}) VALUES ({{}})\", vals.join(\", \"))\n\
+                }}\n\
+                pub fn from_sql_row(pairs: &[(String, String)]) -> Result<Self, String> {{\n\
+                    let find = |k: &str| pairs.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.as_str());\n\
+                    Ok(Self {{\n",
+            name = st.name,
+            tbl = tbl,
+            cols = col_defs.join(", "),
+            vals = val_fmts.join(", "),
+            col_list = col_names.join(", ")
+        ));
+        for (fname, ftype) in &st.fields {
+            if ftype == "String" {
+                out.push_str(&format!(
+                    "                        {0}: find(\"{0}\").ok_or_else(|| \"missing {0}\".to_string())?.to_string(),\n",
+                    fname
+                ));
+            } else if ftype == "bool" {
+                out.push_str(&format!(
+                    "                        {0}: matches!(find(\"{0}\").ok_or_else(|| \"missing {0}\".to_string())?, \"1\" | \"true\"),\n",
+                    fname
+                ));
+            } else {
+                out.push_str(&format!(
+                    "                        {0}: find(\"{0}\").ok_or_else(|| \"missing {0}\".to_string())?.parse::<{1}>().map_err(|_| \"invalid {0}\".to_string())?,\n",
+                    fname, ftype
+                ));
+            }
+        }
+        out.push_str("                    })\n                }\n            }\n\n");
+    }
 
     if has("Json") {
         out.push_str(&format!("impl {} {{\n", st.name));
@@ -314,17 +406,10 @@ fn sample_literal_for_type(ty: &str, name: &str) -> String {
     }
 }
 
-pub fn generate_derives_file(entry: &Path, out_dir: &Path) -> Result<JsonValue, String> {
-    let source = fs::read_to_string(entry)
-        .map_err(|e| format!("failed to read '{}': {}", entry.display(), e))?;
-    let structs = parse_derived_structs(&source);
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create '{}': {}", out_dir.display(), e))?;
-    let stem = entry
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("module");
-
+/// Expands all `//@derive(...)` structs and services in `source` into zero-dep safe Rust.
+pub fn expand_derived_source(source: &str) -> String {
+    let structs = parse_derived_structs(source);
+    let services = crate::derive_service::parse_derived_services(source);
     let mut code = String::from(
         "#![forbid(unsafe_code)]\n// Generated by `fang-blood derive` (zero external crates)\n\n",
     );
@@ -334,10 +419,31 @@ pub fn generate_derives_file(entry: &Path, out_dir: &Path) -> Result<JsonValue, 
     {
         code.push_str(emit_json_parser_helper());
     }
-    let mut names = Vec::new();
     for st in &structs {
-        names.push(JsonValue::Str(st.name.clone()));
         code.push_str(&emit_struct_code(st));
+    }
+    for svc in &services {
+        code.push_str(&crate::derive_service::emit_service_code(svc));
+    }
+    code
+}
+
+pub fn generate_derives_file(entry: &Path, out_dir: &Path) -> Result<JsonValue, String> {
+    let source = fs::read_to_string(entry)
+        .map_err(|e| format!("failed to read '{}': {}", entry.display(), e))?;
+    let structs = parse_derived_structs(&source);
+    let services = crate::derive_service::parse_derived_services(&source);
+    fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create '{}': {}", out_dir.display(), e))?;
+    let stem = entry
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("module");
+
+    let mut code = expand_derived_source(&source);
+    let mut names: Vec<JsonValue> = structs.iter().map(|s| JsonValue::Str(s.name.clone())).collect();
+    for svc in &services {
+        names.push(JsonValue::Str(svc.name.clone()));
     }
 
     if let Some(first) = structs.first() {
@@ -357,6 +463,15 @@ pub fn generate_derives_file(entry: &Path, out_dir: &Path) -> Result<JsonValue, 
             code.push_str(&format!(
                 "        let encoded = sample.to_json();\n        let decoded = {}::from_json(&encoded).unwrap();\n        assert_eq!(decoded, sample);\n",
                 first.name
+            ));
+        }
+        if has("Show") {
+            code.push_str("        assert!(!format!(\"{}\", sample).is_empty());\n");
+        }
+        if has("SqlRow") {
+            code.push_str(&format!(
+                "        assert!({name}::create_table_sql().starts_with(\"CREATE TABLE\"));\n        assert!(sample.insert_sql().starts_with(\"INSERT INTO\"));\n",
+                name = first.name
             ));
         }
         if has("KvRow") {
@@ -380,6 +495,7 @@ pub fn generate_derives_file(entry: &Path, out_dir: &Path) -> Result<JsonValue, 
     Ok(JsonValue::obj(vec![
         ("ok", JsonValue::Bool(true)),
         ("structs_count", JsonValue::Int(structs.len() as i64)),
+        ("services_count", JsonValue::Int(services.len() as i64)),
         ("structs", JsonValue::Array(names)),
         ("output_path", JsonValue::Str(out_path.display().to_string().replace('\\', "/"))),
     ]))

@@ -8,6 +8,7 @@ use fang::prover::SolverMode;
 
 use crate::batteries::{LoopbackHttp, MemKv, TapeRng};
 use crate::effects_sandbox::MemFs;
+use crate::sql_engine::MemSql;
 use crate::verified_kernel;
 
 #[derive(Debug, Clone)]
@@ -253,6 +254,7 @@ struct ProvideCtx<'a> {
     checked: &'a fang::ast::CheckedProgram,
     memfs: MemFs,
     memkv: MemKv,
+    memsql: MemSql,
     http: LoopbackHttp,
     tape: TapeRng,
     now_ms: u64,
@@ -291,6 +293,17 @@ fn resolve_expr_str(expr: &str, ctx: &mut ProvideCtx<'_>) -> Result<String, Stri
             .query_gt_i64(&strip_quotes(&args[0]), &strip_quotes(&args[1]), min_v)
             .len()
             .to_string())
+    } else if let Some(inner) = lhs.strip_prefix("sql.query_count(").and_then(|s| s.strip_suffix(')')) {
+        let res = ctx.memsql.exec(&strip_quotes(inner), &[])?;
+        Ok(res.rows.len().to_string())
+    } else if let Some(inner) = lhs.strip_prefix("sql.query_val(").and_then(|s| s.strip_suffix(')')) {
+        let res = ctx.memsql.exec(&strip_quotes(inner), &[])?;
+        Ok(res
+            .rows
+            .first()
+            .and_then(|r| r.first())
+            .map(|v| v.as_display())
+            .unwrap_or_default())
     } else if let Some(inner) = lhs.strip_prefix("http.get(").and_then(|s| s.strip_suffix(')')) {
         Ok(ctx.http.request("GET", &strip_quotes(inner), "").body)
     } else if lhs == "clock.now()" {
@@ -398,6 +411,7 @@ fn run_single_provide_test(
         checked,
         memfs: MemFs::new(verified_kernel::MAX_MEMFS_BYTES),
         memkv: MemKv::new(),
+        memsql: MemSql::new(),
         http: LoopbackHttp::new(),
         tape: TapeRng::from_seed(42),
         now_ms: 0,
@@ -433,6 +447,11 @@ fn run_single_provide_test(
             let mut row = BTreeMap::new();
             row.insert(strip_quotes(&args[1]), strip_quotes(&args[2]));
             ctx.memkv.insert_row(&strip_quotes(&args[0]), row);
+        } else if let Some(inner) = stmt
+            .strip_prefix("sql.exec(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            ctx.memsql.exec(&strip_quotes(inner), &[])?;
         } else if let Some(inner) = stmt.strip_prefix("http.route(").and_then(|s| s.strip_suffix(')')) {
             let args = parse_csv_args(inner);
             if args.len() != 4 {

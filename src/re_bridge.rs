@@ -401,6 +401,21 @@ const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
         include_bytes!("../fang_core/cache_policy.fg"),
         include_str!("../fang_core/cache_policy.cert.json"),
     ),
+    (
+        "sql_kernel",
+        include_bytes!("../fang_core/sql_kernel.fg"),
+        include_str!("../fang_core/sql_kernel.cert.json"),
+    ),
+    (
+        "cache_pruner",
+        include_bytes!("../fang_core/cache_pruner.fg"),
+        include_str!("../fang_core/cache_pruner.cert.json"),
+    ),
+    (
+        "codec_kernel",
+        include_bytes!("../fang_core/codec_kernel.fg"),
+        include_str!("../fang_core/codec_kernel.cert.json"),
+    ),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

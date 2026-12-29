@@ -1,0 +1,13 @@
+{
+  "lsp": {
+    "fang-blood": {
+      "binary": {
+        "path": "fang-blood",
+        "arguments": ["lsp"]
+      }
+    }
+  },
+  "file_types": {
+    "Fang": ["fg", "fbg"]
+  }
+}

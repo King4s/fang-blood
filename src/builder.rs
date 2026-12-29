@@ -90,6 +90,80 @@ pub fn build_verified(
     ))
 }
 
+/// Emits native binaries (`exe`), C libraries (`staticlib`, `cdylib`), or size-optimized
+/// WebAssembly (`wasm-opt`) from SMT-verified Fang source.
+pub fn build_emit(entry: &Path, emit: &str, out_dir: &Path) -> Result<(bool, JsonValue), String> {
+    let (_files, checked) = fang::check_file(entry).map_err(|(_, diags)| {
+        diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ")
+    })?;
+    let report = fang::verify_program(&checked, SolverMode::Builtin);
+    if !report.is_ok() {
+        return Ok((
+            false,
+            JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(false)),
+                ("error", JsonValue::Str("verification failed; refusing to emit artifact".into())),
+            ]),
+        ));
+    }
+    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+    let stem = entry.file_stem().and_then(|s| s.to_str()).unwrap_or("module");
+    let emitted = generate_bindings(&checked, entry, "rust", out_dir)?;
+    let rs_path = emitted
+        .into_iter()
+        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("rs"))
+        .ok_or("failed to emit intermediate Rust module")?;
+
+    let (crate_type, out_name, extra_args): (&str, String, Vec<&str>) = match emit {
+        "exe" => ("bin", format!("{}{}", stem, if cfg!(windows) { ".exe" } else { "" }), vec![]),
+        "staticlib" => ("staticlib", format!("lib{}.a", stem), vec![]),
+        "cdylib" => ("cdylib", format!("{}.{}", stem, if cfg!(windows) { "dll" } else if cfg!(target_os = "macos") { "dylib" } else { "so" }), vec![]),
+        "wasm-opt" => ("cdylib", format!("{}.opt.wasm", stem), vec!["--target", "wasm32-unknown-unknown", "-C", "opt-level=z", "-C", "lto=yes"]),
+        other => return Err(format!("unsupported --emit '{}'; use exe|staticlib|cdylib|wasm-opt", other)),
+    };
+
+    let out_path = out_dir.join(&out_name);
+    let mut cmd = std::process::Command::new("rustc");
+    cmd.args(["--crate-type", crate_type, "--edition=2021"]);
+    cmd.args(&extra_args);
+    cmd.args([&rs_path.display().to_string(), "-o", &out_path.display().to_string()]);
+    let output = cmd.output().map_err(|e| format!("failed to run rustc: {}", e))?;
+
+    if !output.status.success() && emit == "wasm-opt" {
+        // Clean fallback to Fang's direct zero-rustc WASM emission if wasm-ld/target is absent.
+        let (fb_ok, mut fb_rep) = build_verified(entry, "wasm", out_dir)?;
+        if let JsonValue::Object(entries) = &mut fb_rep {
+            entries.push(("emit_fallback".into(), JsonValue::Str("fang_direct_wasm".into())));
+            entries.push(("rustc_stderr".into(), JsonValue::Str(String::from_utf8_lossy(&output.stderr).trim().to_string())));
+        }
+        return Ok((fb_ok, fb_rep));
+    }
+    if !output.status.success() {
+        return Ok((
+            false,
+            JsonValue::obj(vec![
+                ("ok", JsonValue::Bool(false)),
+                ("emit", JsonValue::Str(emit.into())),
+                ("rustc_stderr", JsonValue::Str(String::from_utf8_lossy(&output.stderr).trim().to_string())),
+            ]),
+        ));
+    }
+
+    let bytes = fs::read(&out_path).unwrap_or_default();
+    let rle_bytes = crate::std_batteries::rle_compress(&bytes).len();
+    Ok((
+        true,
+        JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(true)),
+            ("emit", JsonValue::Str(emit.into())),
+            ("artifact", JsonValue::Str(out_path.display().to_string().replace('\\', "/"))),
+            ("artifact_bytes", JsonValue::Int(bytes.len() as i64)),
+            ("rle_compressed_bytes", JsonValue::Int(rle_bytes as i64)),
+            ("proved_vcs", JsonValue::Int(report.proved as i64)),
+        ]),
+    ))
+}
+
 pub fn scaffold_project(dir: &Path, name: &str) -> Result<JsonValue, String> {
     let safe_name: String = name
         .chars()

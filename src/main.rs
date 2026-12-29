@@ -5,13 +5,14 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use fang::json::{parse_json, JsonValue};
-use fang_blood::builder::build_verified;
+use fang_blood::builder::{build_emit, build_verified};
+use fang_blood::code_nav::lint_dead_and_fix;
 use fang_blood::concurrency::run_race_exec_demo;
 use fang_blood::derive_gen::generate_derives_file;
 use fang_blood::effects_sandbox::run_scenario_file;
 use fang_blood::fbg_lang::run_fbg_file;
-use fang_blood::fmt_lint::{fmt_file, lint_file};
-use fang_blood::incremental::{check_file_json, run_incremental_tests, TestRunConfig};
+use fang_blood::fmt_lint::fmt_file;
+use fang_blood::incremental::{check_file_json, TestRunConfig};
 use fang_blood::lsp_ext::run_lsp_ext_server;
 use fang_blood::mcp::run_mcp_stdio;
 use fang_blood::model_check::{run_model_check, ModelCheckConfig};
@@ -19,8 +20,11 @@ use fang_blood::re_bridge::{
     doctor, re_extract, re_inspect, re_parity, re_rea_call, re_reconstruct_pooled, ReConfig,
 };
 use fang_blood::re_session::PersistentRePool;
-use fang_blood::runner_bench::{bench_file, run_native};
+use fang_blood::runner_bench::{bench_file, run_native_with_args};
 use fang_blood::templates::scaffold_template;
+use fang_blood::test_runner_ext::{
+    decode_replay_token, parse_duration_ms, parse_seed_range, run_extended_tests, ExtendedTestConfig,
+};
 use fang_blood::workspace::{run_workspace, watch_workspace};
 
 fn flag_val(args: &[String], flag: &str) -> Option<String> {
@@ -67,13 +71,38 @@ fn print_usage() {
           snapshot <snap.txt> --input <file> [--update]\n\
           cert-bundle <dir> -o <bundle.json> | --verify <bundle.json>\n\
           report [dir] [-o report.html]\n\
-          mcp",
+          map [dir] [--glob <g>] [--sig <g>] [--docs]\n\
+          show <name...> [--dir <dir>] [--docs] [--callers] [--expanded]\n\
+          sql \"<script>\" | --file <f.sql>\n\
+          cache status | prune [--max-mb N] [--dry-run]\n\
+          profile <file.fg> [--iters N] [--compare base.json]\n\
+          guide [topic]\n\
+          pkg search|info|add|remove|lock|why|init [arg] [--dir <dir>] [--dry-run]\n\
+          rewrite [dir] [--apply]\n\
+          std <op> [args...]\n\
+          grep <regex> [dir] | fd [glob] [--dir <dir>] | jq <query> <file.json>\n\
+          mcp\n\
+        Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
     );
 }
 
 fn run() -> Result<bool, String> {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let raw_args: Vec<String> = env::args().skip(1).collect();
+    let self_profile = raw_args.iter().any(|a| a == "--self-profile");
+    let args: Vec<String> = raw_args
+        .into_iter()
+        .filter(|a| a != "--self-profile")
+        .collect();
+    let started = std::time::Instant::now();
+    let res = run_inner(&args);
+    if self_profile {
+        eprintln!("self-profile: elapsed_ms={}", started.elapsed().as_millis());
+    }
+    res
+}
+
+fn run_inner(args: &[String]) -> Result<bool, String> {
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         print_usage();
         return Ok(true);
@@ -95,16 +124,60 @@ fn run() -> Result<bool, String> {
             Ok(ok)
         }
         "test" => {
-            let file = rest.first().ok_or("usage: fang-blood test <file.fg> [--changed]")?;
+            if has_flag(rest, "--last") {
+                let dummy = TestRunConfig::for_file(Path::new("."));
+                let ext = ExtendedTestConfig {
+                    base: dummy,
+                    filter_k: None,
+                    list_target: None,
+                    only_failed: false,
+                    show_last: true,
+                    slowest: None,
+                    seed_range: None,
+                    fuzz_ms: None,
+                    trace_fn: None,
+                };
+                let (ok, json) = run_extended_tests(Path::new("."), &ext)?;
+                println!("{}", json.to_json());
+                return Ok(ok);
+            }
+            let file = rest.first().ok_or("usage: fang-blood test <file.fg> [--changed] [--list [fn]] [-k sub] [--failed] [--last] [--slowest N] [--seeds A:B] [--fuzz DUR] [--replay TOK] [--trace fn]")?;
             let mut cfg = TestRunConfig::for_file(Path::new(file));
             cfg.changed_only = has_flag(rest, "--changed");
             if let Some(s) = flag_val(rest, "--seed").or_else(|| flag_val(rest, "--replay")) {
-                cfg.seed = s.parse::<u64>().map_err(|_| "invalid seed")?;
+                let (seed, cases) = decode_replay_token(&s).ok_or("invalid seed or fb1_ replay token")?;
+                cfg.seed = seed;
+                cfg.cases = cases;
             }
             if let Some(c) = flag_val(rest, "--cases") {
                 cfg.cases = c.parse::<usize>().map_err(|_| "invalid cases")?.max(1);
             }
-            let (ok, json) = run_incremental_tests(Path::new(file), &cfg)?;
+            let list_target = if has_flag(rest, "--list") {
+                let next = flag_val(rest, "--list").filter(|s| !s.starts_with('-')).unwrap_or_default();
+                Some(next)
+            } else {
+                None
+            };
+            let seed_range = match flag_val(rest, "--seeds") {
+                Some(s) => Some(parse_seed_range(&s).ok_or("invalid --seeds A:B")?),
+                None => None,
+            };
+            let fuzz_ms = match flag_val(rest, "--fuzz") {
+                Some(s) => Some(parse_duration_ms(&s).ok_or("invalid --fuzz duration (e.g. 500ms, 2s)")?),
+                None => None,
+            };
+            let ext = ExtendedTestConfig {
+                base: cfg,
+                filter_k: flag_val(rest, "-k"),
+                list_target,
+                only_failed: has_flag(rest, "--failed"),
+                show_last: false,
+                slowest: flag_val(rest, "--slowest").and_then(|s| s.parse::<usize>().ok()),
+                seed_range,
+                fuzz_ms,
+                trace_fn: flag_val(rest, "--trace"),
+            };
+            let (ok, json) = run_extended_tests(Path::new(file), &ext)?;
             println!("{}", json.to_json());
             Ok(ok)
         }
@@ -184,8 +257,9 @@ fn run() -> Result<bool, String> {
             Ok(true)
         }
         "run" => {
-            let file = rest.first().ok_or("usage: fang-blood run <file.fg> [--release]")?;
-            let (ok, json) = run_native(Path::new(file), has_flag(rest, "--release"))?;
+            let file = rest.first().ok_or("usage: fang-blood run <file.fg> [--release] [-- args...]")?;
+            let extra: Vec<String> = rest.iter().position(|a| a == "--").map(|i| rest[i + 1..].to_vec()).unwrap_or_default();
+            let (ok, json) = run_native_with_args(Path::new(file), has_flag(rest, "--release"), &extra)?;
             println!("{}", json.to_json());
             Ok(ok)
         }
@@ -199,10 +273,14 @@ fn run() -> Result<bool, String> {
             Ok(ok)
         }
         "build" => {
-            let file = rest.first().ok_or("usage: fang-blood build <file.fg> --target <lang> -o <dir>")?;
-            let target = flag_val(rest, "--target").unwrap_or_else(|| "rust".into());
+            let file = rest.first().ok_or("usage: fang-blood build <file.fg> (--target <lang> | --emit exe|staticlib|cdylib|wasm-opt) -o <dir>")?;
             let out_dir = flag_val(rest, "-o").ok_or("missing -o <dir>")?;
-            let (ok, json) = build_verified(Path::new(file), &target, Path::new(&out_dir))?;
+            let (ok, json) = if let Some(emit) = flag_val(rest, "--emit") {
+                build_emit(Path::new(file), &emit, Path::new(&out_dir))?
+            } else {
+                let target = flag_val(rest, "--target").unwrap_or_else(|| "rust".into());
+                build_verified(Path::new(file), &target, Path::new(&out_dir))?
+            };
             println!("{}", json.to_json());
             Ok(ok)
         }
@@ -220,8 +298,14 @@ fn run() -> Result<bool, String> {
             Ok(ok)
         }
         "lint" => {
-            let file = rest.first().ok_or("usage: fang-blood lint <file.fg>")?;
-            let (ok, json) = lint_file(Path::new(file))?;
+            let path = rest.first().filter(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
+            let (ok, json) = lint_dead_and_fix(
+                Path::new(path),
+                has_flag(rest, "--dead"),
+                flag_val(rest, "--entry").as_deref(),
+                has_flag(rest, "--fix"),
+                has_flag(rest, "--dry-run"),
+            )?;
             println!("{}", json.to_json());
             Ok(ok)
         }
@@ -287,7 +371,10 @@ fn run() -> Result<bool, String> {
         }
         other => match fang_blood::cli_v3::try_run_v3(other, rest, &re_cfg) {
             Some(res) => res,
-            None => Err(format!("unknown command '{}'", other)),
+            None => match fang_blood::cli_v5::try_run_v5(other, rest) {
+                Some(res) => res,
+                None => Err(format!("unknown command '{}'", other)),
+            },
         },
     }
 }

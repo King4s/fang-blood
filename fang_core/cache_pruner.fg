@@ -1,0 +1,63 @@
+// Formally verified LRU global cache pruning & byte-budget kernel.
+
+pub const MAX_CACHE_BUDGET_BYTES: u64 = 107374182400;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn prune_target_bytes(max_bytes: u64) -> u64
+    requires { max_bytes <= MAX_CACHE_BUDGET_BYTES }
+    ensures { result <= max_bytes }
+{
+    let target: u64 = (max_bytes / 100) * 85;
+    if target <= max_bytes {
+        target
+    } else {
+        max_bytes
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn prune_should_evict(current_bytes: u64, target_bytes: u64) -> bool
+    ensures { result == (current_bytes > target_bytes) }
+{
+    current_bytes > target_bytes
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn prune_after_evict(current_bytes: u64, entry_bytes: u64) -> u64
+    ensures { result <= current_bytes }
+{
+    if entry_bytes >= current_bytes {
+        0
+    } else {
+        current_bytes - entry_bytes
+    }
+}
+
+#[test]
+fn test_cache_pruner() {
+    assert_eq!(prune_target_bytes(1000), 850);
+    assert_eq!(prune_target_bytes(0), 0);
+    assert!(prune_should_evict(900, 850));
+    assert!(!prune_should_evict(850, 850));
+    assert_eq!(prune_after_evict(1000, 300), 700);
+    assert_eq!(prune_after_evict(200, 500), 0);
+}
+
+#[prop_test]
+fn prop_cache_pruner_bounds(a: u64, b: u64) {
+    let budget: u64 = a % (MAX_CACHE_BUDGET_BYTES + 1);
+    let target: u64 = prune_target_bytes(budget);
+    assert!(target <= budget);
+    let cur: u64 = b % 100000;
+    let entry: u64 = a % 100000;
+    assert!(prune_after_evict(cur, entry) <= cur);
+}

@@ -61,6 +61,7 @@ pub fn tools_list() -> JsonValue {
         tool_def("fb_doctor", "Check health of Fang kernel cert, rustc, Zword, shared store, REA, and session pool.", vec![], &[]),
     ];
     items.extend(crate::mcp_v3::tools_list_v3());
+    items.extend(crate::mcp_v5::tools_list_v5());
     JsonValue::Array(items)
 }
 
@@ -177,7 +178,10 @@ fn dispatch_tool(pool: &mut PersistentRePool, name: &str, args: &JsonValue) -> R
         "fb_doctor" => Ok(doctor(&re_cfg)),
         other => match crate::mcp_v3::try_dispatch_v3(pool, &re_cfg, other, args) {
             Some(res) => res,
-            None => Err(format!("unknown tool '{}'", other)),
+            None => match crate::mcp_v5::try_dispatch_v5(other, args) {
+                Some(res) => res,
+                None => Err(format!("unknown tool '{}'", other)),
+            },
         },
     }
 }

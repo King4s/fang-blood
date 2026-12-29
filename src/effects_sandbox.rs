@@ -7,6 +7,7 @@ use fang::interp::{eval_call, Value};
 use fang::json::{parse_json, JsonValue};
 
 use crate::batteries::{LoopbackHttp, MemKv, TapeRng};
+use crate::sql_engine::MemSql;
 use crate::verified_kernel;
 
 #[derive(Debug, Clone)]
@@ -168,6 +169,7 @@ pub fn run_scenario_json(
     let max_memfs = json_int(scenario, "max_memfs_bytes").unwrap_or(verified_kernel::MAX_MEMFS_BYTES);
     let mut memfs = MemFs::new(max_memfs);
     let mut memkv = MemKv::new();
+    let mut memsql = MemSql::new();
     let mut http = LoopbackHttp::new();
     let mut tape = TapeRng::from_seed(json_int(scenario, "seed").unwrap_or(42));
     let mut now_ms: u64 = 0;
@@ -249,6 +251,20 @@ pub fn run_scenario_json(
                 all_ok &= ok;
                 events.push(JsonValue::obj(vec![("op", JsonValue::Str("table_query_count".into())), ("count", JsonValue::Int(count)), ("ok", JsonValue::Bool(ok))]));
             }
+            "sql_exec" => {
+                let query = step.get("sql").and_then(|v| v.as_str()).ok_or("sql_exec needs sql")?;
+                let res = memsql.exec(query, &[])?;
+                events.push(JsonValue::obj(vec![("op", JsonValue::Str("sql_exec".into())), ("rows_affected", JsonValue::Int(res.rows_affected as i64)), ("ok", JsonValue::Bool(true))]));
+            }
+            "sql_assert" => {
+                let query = step.get("sql").and_then(|v| v.as_str()).ok_or("sql_assert needs sql")?;
+                let res = memsql.exec(query, &[])?;
+                let count_ok = step.get("expect_count").and_then(|v| match v { JsonValue::Int(n) => Some(*n), _ => None }).map(|e| res.rows.len() as i64 == e).unwrap_or(true);
+                let val_ok = step.get("expect_val").and_then(|v| v.as_str()).map(|e| res.rows.first().and_then(|r| r.first()).map(|c| c.as_display()) == Some(e.to_string())).unwrap_or(true);
+                let ok = count_ok && val_ok;
+                all_ok &= ok;
+                events.push(JsonValue::obj(vec![("op", JsonValue::Str("sql_assert".into())), ("row_count", JsonValue::Int(res.rows.len() as i64)), ("ok", JsonValue::Bool(ok))]));
+            }
             "http_route" => {
                 let method = step.get("method").and_then(|v| v.as_str()).unwrap_or("GET");
                 let path = step.get("path").and_then(|v| v.as_str()).ok_or("http_route needs path")?;
@@ -323,6 +339,7 @@ pub fn run_scenario_json(
             ("tape_replay_token", JsonValue::Str(tape.replay_token())),
             ("fs_log", JsonValue::Array(memfs.log.into_iter().map(JsonValue::Str).collect())),
             ("kv_log", JsonValue::Array(memkv.log.into_iter().map(JsonValue::Str).collect())),
+            ("sql_log", JsonValue::Array(memsql.log.into_iter().map(JsonValue::Str).collect())),
             ("http_log", JsonValue::Array(http.log.into_iter().map(JsonValue::Str).collect())),
             ("events", JsonValue::Array(events)),
         ]),

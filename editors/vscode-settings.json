@@ -1,0 +1,8 @@
+{
+  "fang-blood.lsp.command": "fang-blood",
+  "fang-blood.lsp.args": ["lsp"],
+  "files.associations": {
+    "*.fg": "fang",
+    "*.fbg": "fang"
+  }
+}

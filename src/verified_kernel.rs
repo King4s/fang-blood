@@ -30,6 +30,28 @@ pub mod bfs_parent;
 #[path = "generated/cache_policy.rs"]
 pub mod cache_policy;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/sql_kernel.rs"]
+pub mod sql_kernel;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::implicit_saturating_sub
+)]
+#[path = "generated/cache_pruner.rs"]
+pub mod cache_pruner;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::manual_div_ceil
+)]
+#[path = "generated/codec_kernel.rs"]
+pub mod codec_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

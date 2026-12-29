@@ -1,0 +1,36 @@
+// Blood-style in-memory SQL (`sql_kernel`-verified MemSql) inside `.fbg` provide_test.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn order_bonus(total: i64) -> i64
+    requires { total >= 0 && total <= 100000 }
+    ensures { result >= 0 }
+{
+    if total > 100 { 10 } else { 0 }
+}
+
+service Orders {
+    fn currency() -> String
+}
+
+layer Orders.Live: Orders {
+    fn currency() -> String { "DKK" }
+}
+
+provide_test "find_orders_over_100" {
+    provide { MemSql, Orders.Live } {
+        sql.exec("CREATE TABLE orders(customer TEXT, total INTEGER)")
+        sql.exec("INSERT INTO orders(customer, total) VALUES('Acme', 45), ('Beacon', 180)")
+        assert sql.query_count("SELECT * FROM orders WHERE total > 100") == 1
+        assert sql.query_val("SELECT customer FROM orders WHERE total > 100") == "Beacon"
+        assert sql.query_val("SELECT SUM(total) FROM orders") == 225
+        sql.exec("UPDATE orders SET total = 200 WHERE customer = 'Beacon'")
+        assert sql.query_val("SELECT MAX(total) FROM orders") == 200
+        sql.exec("DELETE FROM orders WHERE total < 100")
+        assert sql.query_val("SELECT COUNT(*) FROM orders") == 1
+        assert call order_bonus(200) == 10
+        assert service Orders.currency() == "DKK"
+    }
+}
