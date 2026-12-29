@@ -97,6 +97,9 @@ fn upgrade_4_struct_model_check_deadlock_and_liveness() {
         eventually_fn: Some("door_eventually_unlocked".into()),
         action_names: Vec::new(),
         emit_mermaid: false,
+        extra_invariants: Vec::new(),
+        leads_to: None,
+        emit_html_path: None,
     };
     let (ok, rep) = run_model_check(Path::new("examples/struct_protocol.fg"), &cfg).unwrap();
     assert!(ok, "struct model-check: {}", rep.to_json());
@@ -124,6 +127,9 @@ fn upgrade_4_struct_model_check_deadlock_and_liveness() {
         eventually_fn: None,
         action_names: Vec::new(),
         emit_mermaid: false,
+        extra_invariants: Vec::new(),
+        leads_to: None,
+        emit_html_path: None,
     };
     let (ok_dl, rep_dl) = run_model_check(&fg, &dl_cfg).unwrap();
     assert!(!ok_dl);

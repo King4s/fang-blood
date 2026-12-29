@@ -102,7 +102,15 @@ jobs:
           "$BIN" std semver 1.4.2 "^1.2.0"
           "$BIN" grep "MAX_SQL_ROWS" fang_core
           "$BIN" fd "*.fbg" --dir examples
-          "$BIN" jq ".name" fang_core/sql_kernel.cert.json || "$BIN" jq ".entry" fang_core/sql_kernel.cert.json
+          "$BIN" jq ".entry" fang_core/sql_kernel.cert.json
+          "$BIN" impact clamp_page_size .
+          "$BIN" archive lz77 "fang-blood fang-blood fang-blood"
+          "$BIN" resilience backoff 100 3 5000
+          "$BIN" dec bps 12.34 2500
+          "$BIN" time parse 2026-12-29T18:00:00Z
+          "$BIN" eval "clamp_page_size(999)" --fg examples/lock_protocol.fg
+          "$BIN" ratchet . --write-baseline "$RUNNER_TEMP/fb-ratchet.json"
+          "$BIN" sarif . -o "$RUNNER_TEMP/fb.sarif"
           "$BIN" cert-bundle . -o "$RUNNER_TEMP/fb-bundle.json"
           "$BIN" cert-bundle --verify "$RUNNER_TEMP/fb-bundle.json"
 
@@ -120,7 +128,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
           .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
 
-      - name: Smoke-test 35-tool MCP server
+      - name: Smoke-test 45-tool MCP server
         working-directory: fang-blood
         shell: bash
         run: |
@@ -143,7 +151,7 @@ jobs:
                   if (m.id === 2) {
                     const count = m.result.tools.length;
                     console.log("CI_MCP_TOOLS=" + count);
-                    if (count !== 35) process.exit(1);
+                    if (count !== 45) process.exit(1);
                     child.stdin.end();
                   }
                 } catch {}

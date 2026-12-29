@@ -1,0 +1,6 @@
+clamp_page_size	f8a8d29976412132	1
+lock_init	49eb9c41493299d7	1
+lock_invariant	3147edff0e6003a5	1
+lock_step	59c4c8b5c6e41061	3
+test_clamp_page_size	5161d7eb644a2546	0
+test_lock_transitions	82958cc237f2b131	0

@@ -52,6 +52,31 @@ pub mod cache_pruner;
 #[path = "generated/codec_kernel.rs"]
 pub mod codec_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/impact_kernel.rs"]
+pub mod impact_kernel;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::manual_div_ceil
+)]
+#[path = "generated/archive_kernel.rs"]
+pub mod archive_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/resilience_kernel.rs"]
+pub mod resilience_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/jwt_policy_kernel.rs"]
+pub mod jwt_policy_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/decimal_kernel.rs"]
+pub mod decimal_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

@@ -62,6 +62,7 @@ pub fn tools_list() -> JsonValue {
     ];
     items.extend(crate::mcp_v3::tools_list_v3());
     items.extend(crate::mcp_v5::tools_list_v5());
+    items.extend(crate::mcp_v6::tools_list_v6());
     JsonValue::Array(items)
 }
 
@@ -116,6 +117,9 @@ fn dispatch_tool(pool: &mut PersistentRePool, name: &str, args: &JsonValue) -> R
                     eventually_fn,
                     action_names,
                     emit_mermaid,
+                    extra_invariants: Vec::new(),
+                    leads_to: None,
+                    emit_html_path: None,
                 },
             )?.1)
         }
@@ -180,7 +184,10 @@ fn dispatch_tool(pool: &mut PersistentRePool, name: &str, args: &JsonValue) -> R
             Some(res) => res,
             None => match crate::mcp_v5::try_dispatch_v5(other, args) {
                 Some(res) => res,
-                None => Err(format!("unknown tool '{}'", other)),
+                None => match crate::mcp_v6::try_dispatch_v6(pool, &re_cfg, other, args) {
+                    Some(res) => res,
+                    None => Err(format!("unknown tool '{}'", other)),
+                },
             },
         },
     }

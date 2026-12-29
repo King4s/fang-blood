@@ -248,6 +248,7 @@ fn find_keyword_ci(s: &str, kw: &str) -> Option<(usize, usize)> {
 #[derive(Debug, Clone, Default)]
 pub struct MemSql {
     pub tables: BTreeMap<String, SqlTable>,
+    tx_stack: Vec<BTreeMap<String, SqlTable>>,
     pub log: Vec<String>,
 }
 
@@ -263,18 +264,45 @@ impl MemSql {
         }
         self.log.push(stmt.to_string());
         let upper = stmt.to_ascii_uppercase();
-        if upper.starts_with("CREATE TABLE") {
+        if upper == "BEGIN" || upper == "BEGIN TRANSACTION" {
+            self.tx_stack.push(self.tables.clone());
+            Ok(SqlResult { columns: Vec::new(), rows: Vec::new(), rows_affected: 0 })
+        } else if upper == "COMMIT" {
+            self.tx_stack.pop().ok_or("no active transaction to COMMIT")?;
+            Ok(SqlResult { columns: Vec::new(), rows: Vec::new(), rows_affected: 0 })
+        } else if upper == "ROLLBACK" {
+            let snap = self.tx_stack.pop().ok_or("no active transaction to ROLLBACK")?;
+            self.tables = snap;
+            Ok(SqlResult { columns: Vec::new(), rows: Vec::new(), rows_affected: 0 })
+        } else if upper.starts_with("CREATE TABLE") {
             self.exec_create(stmt)
         } else if upper.starts_with("INSERT INTO") {
             self.exec_insert(stmt, params)
         } else if upper.starts_with("SELECT ") {
-            self.exec_select(stmt, params)
+            if upper.starts_with("SELECT DISTINCT ") {
+                let rewritten = format!("SELECT {}", &stmt[16..]);
+                let res = self.dispatch_select(&rewritten, params)?;
+                Ok(crate::sql_ext::dedup_rows(res))
+            } else {
+                self.dispatch_select(stmt, params)
+            }
         } else if upper.starts_with("UPDATE ") {
             self.exec_update(stmt, params)
         } else if upper.starts_with("DELETE FROM ") {
             self.exec_delete(stmt, params)
         } else {
             Err(format!("unsupported SQL statement '{}'", stmt))
+        }
+    }
+
+    fn dispatch_select(&self, stmt: &str, params: &[SqlValue]) -> Result<SqlResult, String> {
+        let up = stmt.to_ascii_uppercase();
+        if up.contains(" INNER JOIN ") {
+            crate::sql_ext::exec_inner_join(&self.tables, stmt)
+        } else if up.contains(" GROUP BY ") {
+            crate::sql_ext::exec_group_by(&self.tables, stmt)
+        } else {
+            self.exec_select(stmt, params)
         }
     }
 

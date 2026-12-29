@@ -81,6 +81,11 @@ fn print_usage() {
           rewrite [dir] [--apply]\n\
           std <op> [args...]\n\
           grep <regex> [dir] | fd [glob] [--dir <dir>] | jq <query> <file.json>\n\
+          impact <fn> [dir] | archive lz77|tar-roundtrip|zip-roundtrip <text>\n\
+          resilience bucket|backoff|cb <args...> | doc yaml|schema|md|jwt-sign|jwt-verify <args...>\n\
+          dec add|sub|bps <a> <b> | time parse|add|diff|utf8 <args...>\n\
+          ratchet [dir] [--baseline f] [--write-baseline f] | sarif [dir] [-o out.sarif]\n\
+          eval \"fn(args)\" --fg <file.fg>\n\
           mcp\n\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
@@ -203,6 +208,12 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                         .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
                         .unwrap_or_default(),
                     emit_mermaid: has_flag(rest, "--emit-graph"),
+                    extra_invariants: flag_val(rest, "--extra-invariants")
+                        .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                        .unwrap_or_default(),
+                    leads_to: flag_val(rest, "--leads-to")
+                        .and_then(|s| s.split_once(':').map(|(p, q)| (p.trim().to_string(), q.trim().to_string()))),
+                    emit_html_path: flag_val(rest, "--emit-html").map(std::path::PathBuf::from),
                 },
             )?;
             println!("{}", json.to_json());
@@ -373,7 +384,10 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
             Some(res) => res,
             None => match fang_blood::cli_v5::try_run_v5(other, rest) {
                 Some(res) => res,
-                None => Err(format!("unknown command '{}'", other)),
+                None => match fang_blood::cli_v6::try_run_v6(other, rest) {
+                    Some(res) => res,
+                    None => Err(format!("unknown command '{}'", other)),
+                },
             },
         },
     }

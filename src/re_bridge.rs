@@ -416,6 +416,31 @@ const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
         include_bytes!("../fang_core/codec_kernel.fg"),
         include_str!("../fang_core/codec_kernel.cert.json"),
     ),
+    (
+        "impact_kernel",
+        include_bytes!("../fang_core/impact_kernel.fg"),
+        include_str!("../fang_core/impact_kernel.cert.json"),
+    ),
+    (
+        "archive_kernel",
+        include_bytes!("../fang_core/archive_kernel.fg"),
+        include_str!("../fang_core/archive_kernel.cert.json"),
+    ),
+    (
+        "resilience_kernel",
+        include_bytes!("../fang_core/resilience_kernel.fg"),
+        include_str!("../fang_core/resilience_kernel.cert.json"),
+    ),
+    (
+        "jwt_policy_kernel",
+        include_bytes!("../fang_core/jwt_policy_kernel.fg"),
+        include_str!("../fang_core/jwt_policy_kernel.cert.json"),
+    ),
+    (
+        "decimal_kernel",
+        include_bytes!("../fang_core/decimal_kernel.fg"),
+        include_str!("../fang_core/decimal_kernel.cert.json"),
+    ),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

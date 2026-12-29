@@ -19,6 +19,9 @@ pub struct ModelCheckConfig {
     pub eventually_fn: Option<String>,
     pub action_names: Vec<String>,
     pub emit_mermaid: bool,
+    pub extra_invariants: Vec<String>,
+    pub leads_to: Option<(String, String)>,
+    pub emit_html_path: Option<std::path::PathBuf>,
 }
 
 impl ModelCheckConfig {
@@ -42,6 +45,9 @@ impl ModelCheckConfig {
             eventually_fn: None,
             action_names: Vec::new(),
             emit_mermaid: false,
+            extra_invariants: Vec::new(),
+            leads_to: None,
+            emit_html_path: None,
         }
     }
 }
@@ -149,6 +155,52 @@ fn trace_to_json(trace: &[Transition], actions: &[i128], names: &[String]) -> Js
     )
 }
 
+fn write_html_state_graph(
+    path: &Path,
+    init_key: &str,
+    edges: &[(String, i128, String)],
+    bad_trace: &[Transition],
+    actions: &[i128],
+    names: &[String],
+) {
+    let mut nodes: Vec<String> = vec![init_key.to_string()];
+    for (s, _, d) in edges.iter().take(64) {
+        if !nodes.contains(s) { nodes.push(s.clone()); }
+        if !nodes.contains(d) { nodes.push(d.clone()); }
+    }
+    let bad_nodes: BTreeSet<String> = bad_trace
+        .iter()
+        .flat_map(|t| [t.state.clone(), t.next_state.clone()])
+        .collect();
+    let n = nodes.len().max(1);
+    let cx = 260.0f64;
+    let cy = 200.0f64;
+    let r = if n == 1 { 0.0 } else { 145.0 };
+    let mut pos: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+    for (i, k) in nodes.iter().enumerate() {
+        let ang = (i as f64) * std::f64::consts::TAU / (n as f64);
+        pos.insert(k.clone(), (cx + r * ang.cos(), cy + r * ang.sin()));
+    }
+    let mut svg = String::from("<svg viewBox='0 0 520 400' width='100%' height='400' style='background:#0f172a;border-radius:10px'>");
+    for (s, act, d) in edges.iter().take(128) {
+        if let (Some(&(x1, y1)), Some(&(x2, y2))) = (pos.get(s), pos.get(d)) {
+            let is_bad = bad_trace.iter().any(|t| t.state == *s && t.next_state == *d && t.action == *act);
+            let col = if is_bad { "#ef4444" } else { "#64748b" };
+            let lbl = action_label(*act, actions, names).unwrap_or_else(|| act.to_string());
+            svg.push_str(&format!("<line x1='{:.1}' y1='{:.1}' x2='{:.1}' y2='{:.1}' stroke='{}' stroke-width='2'/><text x='{:.1}' y='{:.1}' fill='#cbd5e1' font-size='10'>{}</text>", x1, y1, x2, y2, col, (x1 + x2) / 2.0, (y1 + y2) / 2.0, lbl));
+        }
+    }
+    for (i, k) in nodes.iter().enumerate() {
+        let (x, y) = pos[k];
+        let fill = if bad_nodes.contains(k) { "#dc2626" } else if k == init_key { "#22c55e" } else { "#3b82f6" };
+        let esc = k.replace('\'', "");
+        svg.push_str(&format!("<circle cx='{:.1}' cy='{:.1}' r='20' fill='{}' onclick=\"document.getElementById('info').textContent='{}'\" style='cursor:pointer'/><text x='{:.1}' y='{:.1}' fill='white' font-size='11' text-anchor='middle'>S{}</text>", x, y, fill, esc, x, y + 4.0, i));
+    }
+    svg.push_str("</svg>");
+    let html = format!("<!doctype html><html><head><meta charset='utf-8'><title>fang-blood State Graph</title></head><body style='font-family:system-ui;background:#020617;color:#e2e8f0;padding:24px'><h2>fang-blood Interactive State Graph</h2>{}<pre id='info' style='background:#0f172a;padding:12px;border-radius:8px'>Click any node to inspect its canonical state key.</pre></body></html>", svg);
+    let _ = std::fs::write(path, html);
+}
+
 fn render_mermaid_graph(
     init_key: &str,
     edges: &[(String, i128, String)],
@@ -238,11 +290,30 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
         }
         let inv_val = eval_call(&checked, &cfg.invariant_fn, vec![state.clone()])
             .map_err(|e| format!("invariant '{}' failed at {}: {}", cfg.invariant_fn, state_key, e))?;
-        if !value_as_bool(&inv_val, &cfg.invariant_fn)? {
+        let mut violated_inv_name: Option<String> = if !value_as_bool(&inv_val, &cfg.invariant_fn)? {
+            Some(cfg.invariant_fn.clone())
+        } else {
+            None
+        };
+        if violated_inv_name.is_none() {
+            for ex in &cfg.extra_invariants {
+                let ev = eval_call(&checked, ex, vec![state.clone()])
+                    .map_err(|e| format!("extra invariant '{}' failed at {}: {}", ex, state_key, e))?;
+                if !value_as_bool(&ev, ex)? {
+                    violated_inv_name = Some(ex.clone());
+                    break;
+                }
+            }
+        }
+        if let Some(inv_name) = violated_inv_name {
             let trace = reconstruct_trace(&state_key, &init_key, &parent, max_depth);
+            if let Some(hp) = &cfg.emit_html_path {
+                write_html_state_graph(hp, &init_key, &mermaid_edges, &trace, &cfg.actions, &cfg.action_names);
+            }
             let mut fields = vec![
                 ("ok", JsonValue::Bool(false)),
                 ("status", JsonValue::Str("invariant_violated".into())),
+                ("violated_invariant", JsonValue::Str(inv_name)),
                 ("violated_state", JsonValue::Str(state_key)),
                 ("states_explored", JsonValue::Int(visited_count as i64)),
                 ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
@@ -285,7 +356,7 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
                 .entry(next_key.clone())
                 .or_default()
                 .push(state_key.clone());
-            if cfg.emit_mermaid && mermaid_edges.len() < 256 {
+            if (cfg.emit_mermaid || cfg.emit_html_path.is_some()) && mermaid_edges.len() < 256 {
                 mermaid_edges.push((state_key.clone(), action, next_key.clone()));
             }
 
@@ -370,6 +441,55 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
                 return Ok((false, JsonValue::obj(fields)));
             }
         }
+    }
+
+    if let Some((p_fn, q_fn)) = &cfg.leads_to {
+        let mut can_reach_q: BTreeSet<String> = BTreeSet::new();
+        let mut rq: VecDeque<String> = VecDeque::new();
+        for (k, v) in &state_vals {
+            let res = eval_call(&checked, q_fn, vec![v.clone()])
+                .map_err(|e| format!("leads_to Q '{}' failed at {}: {}", q_fn, k, e))?;
+            if value_as_bool(&res, q_fn)? {
+                can_reach_q.insert(k.clone());
+                rq.push_back(k.clone());
+            }
+        }
+        while let Some(cur) = rq.pop_front() {
+            if let Some(preds) = reverse_edges.get(&cur) {
+                for p in preds {
+                    if can_reach_q.insert(p.clone()) {
+                        rq.push_back(p.clone());
+                    }
+                }
+            }
+        }
+        for (k, v) in &state_vals {
+            let res = eval_call(&checked, p_fn, vec![v.clone()])
+                .map_err(|e| format!("leads_to P '{}' failed at {}: {}", p_fn, k, e))?;
+            if value_as_bool(&res, p_fn)? && !can_reach_q.contains(k) {
+                let tr = reconstruct_trace(k, &init_key, &parent, max_depth);
+                if let Some(hp) = &cfg.emit_html_path {
+                    write_html_state_graph(hp, &init_key, &mermaid_edges, &tr, &cfg.actions, &cfg.action_names);
+                }
+                let mut fields = vec![
+                    ("ok", JsonValue::Bool(false)),
+                    ("status", JsonValue::Str("leads_to_violated".into())),
+                    ("leads_to", JsonValue::Str(format!("{} ~> {}", p_fn, q_fn))),
+                    ("p_state", JsonValue::Str(k.clone())),
+                    ("states_explored", JsonValue::Int(visited_count as i64)),
+                    ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
+                    ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
+                    ("exhausted", JsonValue::Bool(!budget_hit)),
+                    ("trace", trace_to_json(&tr, &cfg.actions, &cfg.action_names)),
+                ];
+                maybe_add_mermaid(&mut fields, &mermaid_edges);
+                return Ok((false, JsonValue::obj(fields)));
+            }
+        }
+    }
+
+    if let Some(hp) = &cfg.emit_html_path {
+        write_html_state_graph(hp, &init_key, &mermaid_edges, &[], &cfg.actions, &cfg.action_names);
     }
 
     let mut fields = vec![

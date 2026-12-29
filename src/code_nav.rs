@@ -247,18 +247,52 @@ pub fn show_definitions(
                 let mut end = idx;
                 if is_fn || is_struct {
                     let mut depth = 0i32;
-                    let mut saw_brace = false;
+                    let mut saw_body_brace = false;
+                    let mut in_contract = false;
                     for (j, l) in lines.iter().enumerate().skip(idx) {
+                        let lt = l.trim();
+                        if is_fn && !saw_body_brace && j > idx {
+                            let is_clause = lt.starts_with("requires ")
+                                || lt.starts_with("requires{")
+                                || lt.starts_with("ensures ")
+                                || lt.starts_with("ensures{")
+                                || lt.starts_with("decreases ")
+                                || lt.starts_with("decreases{")
+                                || lt.starts_with("invariant ")
+                                || lt.starts_with("invariant{")
+                                || lt.starts_with("needs ")
+                                || lt.starts_with("needs{");
+                            if is_clause {
+                                in_contract = true;
+                            }
+                        }
+                        if in_contract {
+                            let mut cdepth = 0i32;
+                            let mut saw_c = false;
+                            for ch in lt.chars() {
+                                if ch == '{' {
+                                    cdepth += 1;
+                                    saw_c = true;
+                                } else if ch == '}' {
+                                    cdepth -= 1;
+                                }
+                            }
+                            end = j;
+                            if saw_c && cdepth <= 0 {
+                                in_contract = false;
+                            }
+                            continue;
+                        }
                         for ch in l.chars() {
                             if ch == '{' {
                                 depth += 1;
-                                saw_brace = true;
+                                saw_body_brace = true;
                             } else if ch == '}' {
                                 depth -= 1;
                             }
                         }
                         end = j;
-                        if saw_brace && depth <= 0 {
+                        if saw_body_brace && depth <= 0 {
                             break;
                         }
                     }
@@ -431,5 +465,89 @@ pub fn rewrite_workspace(path: &Path, apply: bool) -> Result<JsonValue, String> 
         ("files_scanned", JsonValue::Int(files.len() as i64)),
         ("changed_count", JsonValue::Int(changes.len() as i64)),
         ("changes", JsonValue::Array(changes)),
+    ]))
+}
+
+/// Transitive reverse call-graph impact analysis governed by `impact_kernel`.
+pub fn impact_analysis(root: &Path, target_fn: &str) -> Result<JsonValue, String> {
+    use crate::verified_kernel::impact_kernel;
+    let files = target_files(root);
+    let mut rev_graph: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut fn_meta: HashMap<String, (String, usize, bool, bool)> = HashMap::new();
+
+    for f in &files {
+        let rel = rel_display(root, f);
+        if let Ok((_fl, checked)) = fang::check_file(f) {
+            for func in &checked.program.functions {
+                fn_meta.insert(
+                    func.name.clone(),
+                    (rel.clone(), func.span.line, func.attrs.test, func.attrs.prop_test),
+                );
+                for callee in collect_fn_callees(func) {
+                    rev_graph.entry(callee).or_default().insert(func.name.clone());
+                }
+            }
+        }
+    }
+
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    let mut queue: VecDeque<(String, u64)> = VecDeque::new();
+    let mut count: u64 = 0;
+    visited.insert(target_fn.to_string());
+    queue.push_back((target_fn.to_string(), 0));
+
+    while let Some((cur, depth)) = queue.pop_front() {
+        if let Some(callers) = rev_graph.get(&cur) {
+            for caller in callers {
+                if visited.contains(caller) {
+                    continue;
+                }
+                if !impact_kernel::impact_can_visit(count, depth + 1) {
+                    break;
+                }
+                visited.insert(caller.clone());
+                count = impact_kernel::impact_record(count);
+                queue.push_back((caller.clone(), depth + 1));
+            }
+        }
+    }
+
+    let mut affected_fns = Vec::new();
+    let mut affected_tests = Vec::new();
+    let mut affected_props = Vec::new();
+    for name in &visited {
+        if name == target_fn {
+            continue;
+        }
+        let Some((file, line, is_test, is_prop)) = fn_meta.get(name) else {
+            continue;
+        };
+        let obj = JsonValue::obj(vec![
+            ("name", JsonValue::Str(name.clone())),
+            ("file", JsonValue::Str(file.clone())),
+            ("line", JsonValue::Int(*line as i64)),
+        ]);
+        if *is_prop {
+            affected_props.push(obj);
+        } else if *is_test {
+            affected_tests.push(obj);
+        } else {
+            affected_fns.push(obj);
+        }
+    }
+
+    let total_nodes = (fn_meta.len() as u64).min(impact_kernel::MAX_IMPACT_NODES);
+    let affected_total = ((affected_fns.len() + affected_tests.len() + affected_props.len()) as u64).min(total_nodes);
+    let pct = impact_kernel::impact_pct(affected_total, total_nodes);
+
+    Ok(JsonValue::obj(vec![
+        ("ok", JsonValue::Bool(true)),
+        ("target", JsonValue::Str(target_fn.to_string())),
+        ("total_functions", JsonValue::Int(total_nodes as i64)),
+        ("affected_total", JsonValue::Int(affected_total as i64)),
+        ("impact_pct", JsonValue::Int(pct as i64)),
+        ("affected_functions", JsonValue::Array(affected_fns)),
+        ("affected_tests", JsonValue::Array(affected_tests)),
+        ("affected_prop_tests", JsonValue::Array(affected_props)),
     ]))
 }

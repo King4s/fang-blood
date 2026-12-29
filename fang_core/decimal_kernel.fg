@@ -1,0 +1,76 @@
+// Formally verified fixed-point scaled decimal arithmetic kernel (scale = 1_000_000).
+
+pub const DEC_SCALE: i64 = 1000000;
+pub const DEC_MAX: i64 = 1000000000000;
+pub const DEC_BPS_AMOUNT_MAX: i64 = 1000000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dec_add(a: i64, b: i64) -> i64
+    requires { a >= -DEC_MAX && a <= DEC_MAX && b >= -DEC_MAX && b <= DEC_MAX }
+    ensures { result == a + b }
+{
+    a + b
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dec_sub(a: i64, b: i64) -> i64
+    requires { a >= -DEC_MAX && a <= DEC_MAX && b >= -DEC_MAX && b <= DEC_MAX }
+    ensures { result == a - b }
+{
+    a - b
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dec_clamp(v: i64, lo: i64, hi: i64) -> i64
+    requires { lo <= hi }
+    ensures { result >= lo && result <= hi }
+{
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dec_scale_pct(amount: i64, bps: i64) -> i64
+    requires { amount >= 0 && amount <= 1000000000 && bps >= 0 && bps <= 10000 }
+    ensures { result >= 0 && result <= amount }
+{
+    let prod: i64 = amount * bps;
+    let res: i64 = prod / 10000;
+    if res >= 0 && res <= amount { res } else { amount }
+}
+
+#[test]
+fn test_decimal_kernel() {
+    assert_eq!(dec_add(1500000, 250000), 1750000);
+    assert_eq!(dec_sub(1500000, 250000), 1250000);
+    assert_eq!(dec_clamp(5, 10, 20), 10);
+    assert_eq!(dec_clamp(25, 10, 20), 20);
+    assert_eq!(dec_scale_pct(1000000, 2500), 250000);
+    assert_eq!(dec_scale_pct(1000000, 0), 0);
+    assert_eq!(dec_scale_pct(1000000, 10000), 1000000);
+}
+
+#[prop_test]
+fn prop_decimal_bounds(a: u64, b: u64) {
+    let amt: i64 = (a % 1000000001) as i64;
+    let bps: i64 = (b % 10001) as i64;
+    let r: i64 = dec_scale_pct(amt, bps);
+    assert!(r >= 0 && r <= amt);
+}

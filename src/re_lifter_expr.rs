@@ -137,28 +137,112 @@ pub fn try_lift_multi_stmt_body(pseudo: &str, params: &[(String, String)]) -> Op
     let mut i = 0usize;
     while i < raw_lines.len() {
         let line = raw_lines[i];
-        // Pattern: `if (cond) return e1;` + `else return e2;`
+        // Pattern: `if (cond) return e1;` (+ optional `else if ...` chain + `else return eN;`)
         if let Some(rest) = line.strip_prefix("if (") {
             if let Some((cond_raw, after)) = rest.split_once(')') {
                 let cond = normalize_c_shifts(&clean_c_cast(cond_raw));
                 if !is_safe_expr(&cond, &vars) {
                     return None;
                 }
-                let after = after.trim();
-                if let Some(e1_raw) = after.strip_prefix("return ") {
+                if let Some(e1_raw) = after.trim().strip_prefix("return ") {
                     let e1 = lift_expr_or_ternary(e1_raw, &vars)?;
-                    if i + 1 < raw_lines.len() {
-                        if let Some(e2_raw) = raw_lines[i + 1]
+                    let mut chain = format!("if {} {{ {} }}", cond, e1);
+                    let mut j = i + 1;
+                    let mut closed = false;
+                    while j < raw_lines.len() {
+                        let nl = raw_lines[j];
+                        if let Some(er) = nl.strip_prefix("else if (") {
+                            let (ec_raw, ea) = er.split_once(')')?;
+                            let ec = normalize_c_shifts(&clean_c_cast(ec_raw));
+                            if !is_safe_expr(&ec, &vars) {
+                                return None;
+                            }
+                            let ev_raw = ea.trim().strip_prefix("return ")?;
+                            let ev = lift_expr_or_ternary(ev_raw, &vars)?;
+                            chain.push_str(&format!(" else if {} {{ {} }}", ec, ev));
+                            j += 1;
+                        } else if let Some(e2_raw) = nl
                             .strip_prefix("else return ")
-                            .or_else(|| raw_lines[i + 1].strip_prefix("return "))
+                            .or_else(|| nl.strip_prefix("return "))
                         {
                             let e2 = lift_expr_or_ternary(e2_raw, &vars)?;
-                            out_lines.push(format!("if {} {{ {} }} else {{ {} }}", cond, e1, e2));
-                            saw_return = true;
-                            i += 2;
-                            continue;
+                            chain.push_str(&format!(" else {{ {} }}", e2));
+                            closed = true;
+                            j += 1;
+                            break;
+                        } else {
+                            break;
                         }
                     }
+                    if closed {
+                        out_lines.push(chain);
+                        saw_return = true;
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            return None;
+        }
+
+        // Pattern: pure C `while (i < n) { ... }` with auto-synthesized `decreases`
+        if let Some(rest) = line.strip_prefix("while (") {
+            if let Some((cond_raw, _)) = rest.split_once(')') {
+                let cond = normalize_c_shifts(&clean_c_cast(cond_raw));
+                if !is_safe_expr(&cond, &vars) {
+                    return None;
+                }
+                let dec_expr = if let Some((l, r)) = cond.split_once('<') {
+                    format!("{} - {}", r.trim(), l.trim())
+                } else if let Some((l, _r)) = cond.split_once('>') {
+                    l.trim().to_string()
+                } else {
+                    return None;
+                };
+                let mut body_stmts = Vec::new();
+                let mut j = i + 1;
+                let mut closed = false;
+                while j < raw_lines.len() {
+                    let bl = raw_lines[j];
+                    if bl == "}" {
+                        closed = true;
+                        j += 1;
+                        break;
+                    }
+                    let mut matched = false;
+                    for (op, bin) in [("+=", "+"), ("-=", "-"), ("^=", "^"), ("&=", "&"), ("|=", "|")] {
+                        if let Some((lhs_raw, rhs_raw)) = bl.split_once(op) {
+                            let vn = lhs_raw.trim();
+                            if !vars.iter().any(|v| v == vn) {
+                                return None;
+                            }
+                            let rhs = lift_expr_or_ternary(rhs_raw, &vars)?;
+                            body_stmts.push(format!("{} = {} {} ({});", vn, vn, bin, rhs));
+                            // Upgrade prior `let vn:` declaration to `let mut vn:`
+                            for prev in &mut out_lines {
+                                let needle = format!("let {}: ", vn);
+                                if prev.starts_with(&needle) {
+                                    *prev = prev.replacen(&needle, &format!("let mut {}: ", vn), 1);
+                                }
+                            }
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if !matched {
+                        return None;
+                    }
+                    j += 1;
+                }
+                if closed && !body_stmts.is_empty() {
+                    out_lines.push(format!(
+                        "while {} decreases {{ {} }} {{\n        {}\n    }}",
+                        cond,
+                        dec_expr,
+                        body_stmts.join("\n        ")
+                    ));
+                    i = j;
+                    continue;
                 }
             }
             return None;

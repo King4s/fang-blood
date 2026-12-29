@@ -1,0 +1,104 @@
+// Formally verified token bucket, exponential backoff, and 3-state circuit breaker kernel.
+
+pub const MAX_BUCKET_CAP: u64 = 100000;
+pub const MAX_BACKOFF_MS: u64 = 60000;
+pub const CB_CLOSED: u64 = 0;
+pub const CB_OPEN: u64 = 1;
+pub const CB_HALF_OPEN: u64 = 2;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bucket_refill(tokens: u64, added: u64, cap: u64) -> u64
+    requires { cap >= 1 && cap <= MAX_BUCKET_CAP && tokens <= cap && added <= MAX_BUCKET_CAP }
+    ensures { result >= tokens && result <= cap }
+{
+    let sum: u64 = tokens + added;
+    if sum <= cap { sum } else { cap }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bucket_take(tokens: u64, cost: u64) -> u64
+    requires { cost <= tokens }
+    ensures { result == tokens - cost && result <= tokens }
+{
+    tokens - cost
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn backoff_delay_ms(base_ms: u64, attempt: u64, max_ms: u64) -> u64
+    requires { base_ms >= 1 && base_ms <= max_ms && max_ms <= MAX_BACKOFF_MS && attempt <= 16 }
+    ensures { result >= base_ms && result <= max_ms }
+{
+    let mut delay: u64 = base_ms;
+    let mut i: u64 = 0;
+    while i < attempt
+        invariant { i <= attempt && delay >= base_ms && delay <= max_ms }
+        decreases { attempt - i }
+    {
+        if delay > max_ms / 2 {
+            delay = max_ms;
+        } else {
+            let next: u64 = delay * 2;
+            if next <= max_ms {
+                delay = next;
+            } else {
+                delay = max_ms;
+            }
+        }
+        i = i + 1;
+    }
+    delay
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cb_next_state(state: u64, failures: u64, threshold: u64, success: bool) -> u64
+    requires { state <= 2 && threshold >= 1 && threshold <= 1000 }
+    ensures { result <= 2 }
+{
+    if success {
+        CB_CLOSED
+    } else if state == CB_HALF_OPEN {
+        CB_OPEN
+    } else if state == CB_CLOSED && failures >= threshold {
+        CB_OPEN
+    } else {
+        state
+    }
+}
+
+#[test]
+fn test_resilience_kernel() {
+    assert_eq!(bucket_refill(5, 10, 12), 12);
+    assert_eq!(bucket_take(10, 3), 7);
+    assert_eq!(backoff_delay_ms(100, 0, 5000), 100);
+    assert_eq!(backoff_delay_ms(100, 3, 5000), 800);
+    assert_eq!(backoff_delay_ms(100, 10, 5000), 5000);
+    assert_eq!(cb_next_state(CB_CLOSED, 3, 3, false), CB_OPEN);
+    assert_eq!(cb_next_state(CB_HALF_OPEN, 0, 3, true), CB_CLOSED);
+    assert_eq!(cb_next_state(CB_HALF_OPEN, 0, 3, false), CB_OPEN);
+}
+
+#[prop_test]
+fn prop_resilience_bounds(a: u64, b: u64) {
+    let cap: u64 = (a % MAX_BUCKET_CAP) + 1;
+    let tok: u64 = b % (cap + 1);
+    let add: u64 = a % (MAX_BUCKET_CAP + 1);
+    let refilled: u64 = bucket_refill(tok, add, cap);
+    assert!(refilled >= tok && refilled <= cap);
+    let max_ms: u64 = (a % MAX_BACKOFF_MS) + 1;
+    let base: u64 = (b % max_ms) + 1;
+    let att: u64 = a % 17;
+    let d: u64 = backoff_delay_ms(base, att, max_ms);
+    assert!(d >= base && d <= max_ms);
+}

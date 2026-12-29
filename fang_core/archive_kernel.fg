@@ -1,0 +1,57 @@
+// Formally verified LZ77 sliding-window bounds & TAR 512-byte block alignment kernel.
+
+pub const MAX_LZ_WINDOW: u64 = 4096;
+pub const MAX_LZ_MATCH: u64 = 255;
+pub const TAR_BLOCK_SIZE: u64 = 512;
+pub const MAX_TAR_FILE: u64 = 104857600;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lz_match_valid(pos: u64, dist: u64, len: u64) -> bool
+    ensures {
+        result == (dist >= 1
+            && dist <= pos
+            && dist <= MAX_LZ_WINDOW
+            && len >= 3
+            && len <= MAX_LZ_MATCH)
+    }
+{
+    dist >= 1 && dist <= pos && dist <= MAX_LZ_WINDOW && len >= 3 && len <= MAX_LZ_MATCH
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn tar_padded_size(raw_len: u64) -> u64
+    requires { raw_len <= MAX_TAR_FILE }
+    ensures { result % 512 == 0 && result >= raw_len }
+{
+    ((raw_len + 511) / 512) * 512
+}
+
+#[test]
+fn test_archive_kernel() {
+    assert!(lz_match_valid(10, 5, 4));
+    assert!(!lz_match_valid(10, 0, 4));
+    assert!(!lz_match_valid(10, 11, 4));
+    assert!(!lz_match_valid(10, 5, 2));
+    assert!(!lz_match_valid(5000, 4097, 4));
+    assert_eq!(tar_padded_size(0), 0);
+    assert_eq!(tar_padded_size(1), 512);
+    assert_eq!(tar_padded_size(512), 512);
+    assert_eq!(tar_padded_size(513), 1024);
+}
+
+#[prop_test]
+fn prop_archive_bounds(a: u64, b: u64) {
+    let raw: u64 = a % (MAX_TAR_FILE + 1);
+    let pad: u64 = tar_padded_size(raw);
+    assert!(pad >= raw && pad % TAR_BLOCK_SIZE == 0);
+    let pos: u64 = (b % 5000) + 1;
+    let dist: u64 = (a % pos) + 1;
+    let valid: bool = lz_match_valid(pos, dist, 5);
+    assert_eq!(valid, dist <= MAX_LZ_WINDOW);
+}
