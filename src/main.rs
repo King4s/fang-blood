@@ -90,6 +90,9 @@ fn print_usage() {
           wire http|ws|proto|cbor <payload> | advise <file.fg> | liskov <old.fg> <new.fg>\n\
           re-diff <old_bin> <new_bin> [--zword] | cluster-sim [--nodes N] [--ticks N] [--partition-at T] [--heal-at T]\n\
           xml <raw-or-file> | chart <title> <k:v,...> | repl | release-check [dir]\n\
+          crypto hmac|hkdf|pbkdf2|merkle <args...> | crdt laws|gcounter|lww <args...>\n\
+          workflow <spec.json> [--mermaid] | yara <binary> [--strings] | policy eval|audit <p.json>\n\
+          fuzz-corpus list|add|shrink <args...> | arch-map [dir] [-o arch.html]\n\
           mcp\n\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
@@ -397,7 +400,10 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                     Some(res) => res,
                     None => match fang_blood::cli_v7::try_run_v7(other, rest, &re_cfg) {
                         Some(res) => res,
-                        None => Err(format!("unknown command '{}'", other)),
+                        None => match fang_blood::cli_v8::try_run_v8(other, rest) {
+                            Some(res) => res,
+                            None => Err(format!("unknown command '{}'", other)),
+                        },
                     },
                 },
             },

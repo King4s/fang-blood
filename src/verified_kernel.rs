@@ -97,6 +97,26 @@ pub mod wire_kernel;
 #[path = "generated/contract_advisor_kernel.rs"]
 pub mod contract_advisor_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/crypto_kernel.rs"]
+pub mod crypto_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/crdt_kernel.rs"]
+pub mod crdt_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/workflow_kernel.rs"]
+pub mod workflow_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/scanner_kernel.rs"]
+pub mod scanner_kernel;
+
+#[allow(unused_variables, clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/policy_kernel.rs"]
+pub mod policy_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

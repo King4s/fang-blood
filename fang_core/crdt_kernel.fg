@@ -1,0 +1,64 @@
+// Verified CRDT bounds & merge-law kernel for fang-blood v0.8.0.
+
+pub const MAX_CRDT_NODES: u64 = 64;
+pub const MAX_CRDT_VAL: u64 = 1000000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn crdt_node_ok(node_id: u64) -> bool
+    ensures { result == (node_id < 64) }
+{
+    node_id < 64
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn gcounter_merge(a: u64, b: u64) -> u64
+    ensures { result >= a && result >= b && (result == a || result == b) }
+{
+    if a >= b { a } else { b }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn gcounter_inc(cur: u64, delta: u64) -> u64
+    requires { cur <= 1000000000 && delta <= 1000000 }
+    ensures { result == cur + delta && result >= cur }
+{
+    cur + delta
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lww_pick_b(ts_a: u64, node_a: u64, ts_b: u64, node_b: u64) -> bool
+    ensures { (ts_b > ts_a ==> result) && (ts_b < ts_a ==> !result) }
+{
+    if ts_b > ts_a {
+        true
+    } else if ts_b < ts_a {
+        false
+    } else {
+        node_b >= node_a
+    }
+}
+
+#[test]
+fn test_crdt_kernel() {
+    assert!(crdt_node_ok(0));
+    assert!(crdt_node_ok(63));
+    assert!(!crdt_node_ok(64));
+    assert_eq!(gcounter_merge(10, 25), 25);
+    assert_eq!(gcounter_merge(25, 10), 25);
+    assert_eq!(gcounter_inc(100, 5), 105);
+    assert!(lww_pick_b(10, 1, 20, 0));
+    assert!(!lww_pick_b(20, 0, 10, 1));
+    assert!(lww_pick_b(10, 1, 10, 2));
+}

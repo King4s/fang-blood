@@ -1,0 +1,46 @@
+// Verified binary strings & YARA-lite scanner bounds kernel for fang-blood v0.8.0.
+
+pub const MAX_SCAN_BYTES: u64 = 67108864;
+pub const MAX_SCAN_RULES: u64 = 256;
+pub const MAX_STR_LEN: u64 = 4096;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn scan_window_ok(total: u64, off: u64, pat_len: u64) -> bool
+    requires { total <= 67108864 && off <= 67108864 && pat_len <= 4096 }
+    ensures { result == (off + pat_len <= total) }
+{
+    off + pat_len <= total
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn scan_rule_count_ok(n: u64) -> bool
+    ensures { result == (n <= 256) }
+{
+    n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn str_len_ok(len: u64) -> bool
+    ensures { result == (len <= 4096) }
+{
+    len <= 4096
+}
+
+#[test]
+fn test_scanner_kernel() {
+    assert!(scan_window_ok(100, 90, 10));
+    assert!(!scan_window_ok(100, 95, 10));
+    assert!(scan_rule_count_ok(256));
+    assert!(!scan_rule_count_ok(257));
+    assert!(str_len_ok(4096));
+    assert!(!str_len_ok(4097));
+}

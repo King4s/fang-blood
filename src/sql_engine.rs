@@ -248,6 +248,7 @@ fn find_keyword_ci(s: &str, kw: &str) -> Option<(usize, usize)> {
 #[derive(Debug, Clone, Default)]
 pub struct MemSql {
     pub tables: BTreeMap<String, SqlTable>,
+    pub indexes: BTreeMap<String, (String, String)>,
     tx_stack: Vec<BTreeMap<String, SqlTable>>,
     pub log: Vec<String>,
 }
@@ -276,6 +277,16 @@ impl MemSql {
             Ok(SqlResult { columns: Vec::new(), rows: Vec::new(), rows_affected: 0 })
         } else if upper.starts_with("CREATE TABLE") {
             self.exec_create(stmt)
+        } else if upper.starts_with("DROP TABLE ") {
+            let tbl = stmt[11..].trim().to_ascii_lowercase();
+            self.tables.remove(&tbl);
+            Ok(SqlResult { columns: Vec::new(), rows: Vec::new(), rows_affected: 0 })
+        } else if upper.starts_with("CREATE INDEX ") {
+            crate::sql_v3::exec_create_index(&self.tables, &mut self.indexes, stmt)
+        } else if upper.starts_with("ALTER TABLE ") {
+            crate::sql_v3::exec_alter_add_column(&mut self.tables, stmt)
+        } else if upper.starts_with("EXPLAIN ") {
+            crate::sql_v3::exec_explain(&self.tables, &self.indexes, stmt[8..].trim())
         } else if upper.starts_with("INSERT INTO") {
             self.exec_insert(stmt, params)
         } else if upper.starts_with("SELECT ") {
@@ -299,6 +310,8 @@ impl MemSql {
         let up = stmt.to_ascii_uppercase();
         if up.contains(" INNER JOIN ") {
             crate::sql_ext::exec_inner_join(&self.tables, stmt)
+        } else if up.contains(" LEFT JOIN ") {
+            crate::sql_v3::exec_left_join(&self.tables, stmt)
         } else if up.contains(" GROUP BY ") {
             crate::sql_ext::exec_group_by(&self.tables, stmt)
         } else {

@@ -189,7 +189,8 @@ pub fn lift_pseudocode_to_fang(
         .collect::<Vec<_>>()
         .join("\n");
 
-    let lifted_body = try_lift_simple_body(pseudo, &params);
+    let lifted_body = try_lift_simple_body(pseudo, &params)
+        .or_else(|| crate::re_lifter_v4::lift_v4_structured(pseudo, &params));
     let (lift_mode, ret_ty, body_code, contract_line) = match lifted_body {
         Some(expr) => (
             "pure_lift".to_string(),

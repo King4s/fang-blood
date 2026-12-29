@@ -7,6 +7,7 @@ use fang::cert::sha256_hex;
 use fang::json::{parse_json, JsonValue};
 use fang::prover::SolverMode;
 
+use crate::crypto_merkle::MerkleTree;
 use crate::workspace::discover_workspace_files;
 
 const BUNDLE_SCHEMA: &str = "fang-blood.bundle-cert/v1";
@@ -16,6 +17,7 @@ const BUNDLE_SCHEMA: &str = "fang-blood.bundle-cert/v1";
 pub fn generate_cert_bundle(root: &Path, out_path: &Path) -> Result<(bool, JsonValue), String> {
     let files = discover_workspace_files(root);
     let mut file_entries = Vec::new();
+    let mut leaves: Vec<String> = Vec::new();
     let mut merkle_input = String::from(BUNDLE_SCHEMA);
     let mut all_ok = true;
     let mut total_vcs = 0i64;
@@ -53,6 +55,7 @@ pub fn generate_cert_bundle(root: &Path, out_path: &Path) -> Result<(bool, JsonV
         all_ok &= verified && trojan_clean;
         total_vcs += proved;
         merkle_input.push_str(&format!("|{}|{}|{}", rel, src_sha, gen_sha));
+        leaves.push(sha256_hex(format!("{}|{}|{}", rel, src_sha, gen_sha).as_bytes()));
 
         file_entries.push(JsonValue::obj(vec![
             ("path", JsonValue::Str(rel)),
@@ -65,6 +68,25 @@ pub fn generate_cert_bundle(root: &Path, out_path: &Path) -> Result<(bool, JsonV
         ]));
     }
 
+    let tree = MerkleTree::from_leaves(&leaves);
+    let merkle_root = tree.root_hex();
+    for (idx, entry) in file_entries.iter_mut().enumerate() {
+        if let JsonValue::Object(ref mut pairs) = entry {
+            let proof_json: Vec<JsonValue> = tree
+                .proof(idx)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(h, right)| {
+                    JsonValue::obj(vec![
+                        ("hash", JsonValue::Str(h)),
+                        ("right", JsonValue::Bool(right)),
+                    ])
+                })
+                .collect();
+            pairs.push(("merkle_proof".into(), JsonValue::Array(proof_json)));
+        }
+    }
+
     let bundle_sha256 = sha256_hex(merkle_input.as_bytes());
     let bundle = JsonValue::obj(vec![
         ("schema", JsonValue::Str(BUNDLE_SCHEMA.into())),
@@ -73,6 +95,7 @@ pub fn generate_cert_bundle(root: &Path, out_path: &Path) -> Result<(bool, JsonV
         ("total_files", JsonValue::Int(files.len() as i64)),
         ("total_proved_vcs", JsonValue::Int(total_vcs)),
         ("bundle_sha256", JsonValue::Str(bundle_sha256)),
+        ("merkle_root", JsonValue::Str(merkle_root)),
         ("files", JsonValue::Array(file_entries)),
     ]);
 

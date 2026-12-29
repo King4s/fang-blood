@@ -115,6 +115,11 @@ jobs:
           "$BIN" advise examples/lock_protocol.fg
           "$BIN" cluster-sim --nodes 5 --ticks 12 --partition-at 4 --heal-at 8
           "$BIN" release-check .
+          "$BIN" crypto merkle "a,b,c,d"
+          "$BIN" crdt laws
+          "$BIN" yara "$BIN"
+          "$BIN" fbg run examples/v8_channels_pipeline.fbg
+          "$BIN" arch-map examples -o "$RUNNER_TEMP/fb-arch.html"
           "$BIN" ratchet . --write-baseline "$RUNNER_TEMP/fb-ratchet.json"
           "$BIN" sarif . -o "$RUNNER_TEMP/fb.sarif"
           "$BIN" cert-bundle . -o "$RUNNER_TEMP/fb-bundle.json"
@@ -134,7 +139,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
           .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
 
-      - name: Smoke-test 55-tool MCP server
+      - name: Smoke-test 65-tool MCP server
         working-directory: fang-blood
         shell: bash
         run: |
@@ -157,7 +162,7 @@ jobs:
                   if (m.id === 2) {
                     const count = m.result.tools.length;
                     console.log("CI_MCP_TOOLS=" + count);
-                    if (count !== 55) process.exit(1);
+                    if (count !== 65) process.exit(1);
                     child.stdin.end();
                   }
                 } catch {}

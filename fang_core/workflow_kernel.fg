@@ -1,0 +1,57 @@
+// Verified workflow & saga compensation bounds kernel for fang-blood v0.8.0.
+
+pub const MAX_WF_STEPS: u64 = 256;
+pub const MAX_WF_RETRIES: u64 = 10;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wf_step_ok(step: u64) -> bool
+    ensures { result == (step < 256) }
+{
+    step < 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wf_can_retry(attempt: u64, max_retries: u64) -> bool
+    requires { max_retries <= 10 }
+    ensures { result == (attempt < max_retries) }
+{
+    attempt < max_retries
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wf_next_attempt(attempt: u64, max_retries: u64) -> u64
+    requires { max_retries <= 10 && attempt < max_retries }
+    ensures { result == attempt + 1 && result <= max_retries }
+{
+    attempt + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wf_comp_remaining(completed: u64, compensated: u64) -> u64
+    requires { compensated <= completed && completed <= 256 }
+    ensures { result == completed - compensated && result <= completed }
+{
+    completed - compensated
+}
+
+#[test]
+fn test_workflow_kernel() {
+    assert!(wf_step_ok(0));
+    assert!(!wf_step_ok(256));
+    assert!(wf_can_retry(0, 3));
+    assert!(!wf_can_retry(3, 3));
+    assert_eq!(wf_next_attempt(1, 3), 2);
+    assert_eq!(wf_comp_remaining(5, 2), 3);
+}

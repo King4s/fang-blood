@@ -1,0 +1,77 @@
+// Verified cryptographic & Merkle tree bounds kernel for fang-blood v0.8.0.
+
+pub const MAX_KDF_ITERS: u64 = 1000000;
+pub const MAX_HKDF_LEN: u64 = 8160;
+pub const MAX_MERKLE_DEPTH: u64 = 32;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn kdf_iters_ok(iters: u64) -> bool
+    ensures { result == (iters >= 1 && iters <= 1000000) }
+{
+    iters >= 1 && iters <= 1000000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn hkdf_len_ok(out_len: u64) -> bool
+    ensures { result == (out_len >= 1 && out_len <= 8160) }
+{
+    out_len >= 1 && out_len <= 8160
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn merkle_depth_ok(depth: u64) -> bool
+    ensures { result == (depth <= 32) }
+{
+    depth <= 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn merkle_parent_index(idx: u64) -> u64
+    ensures { result == idx / 2 && result <= idx }
+{
+    idx / 2
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn ct_fold_diff(acc: u64, a: u64, b: u64) -> u64
+    requires { a <= 255 && b <= 255 && acc <= 1000000 }
+    ensures { result >= acc && ((a == b) ==> (result == acc)) && ((a != b) ==> (result > acc)) }
+{
+    if a == b {
+        acc
+    } else {
+        acc + 1
+    }
+}
+
+#[test]
+fn test_crypto_kernel() {
+    assert!(kdf_iters_ok(1));
+    assert!(kdf_iters_ok(10000));
+    assert!(!kdf_iters_ok(0));
+    assert!(!kdf_iters_ok(2000000));
+    assert!(hkdf_len_ok(32));
+    assert!(!hkdf_len_ok(0));
+    assert!(!hkdf_len_ok(9000));
+    assert!(merkle_depth_ok(0));
+    assert!(merkle_depth_ok(32));
+    assert!(!merkle_depth_ok(33));
+    assert_eq!(merkle_parent_index(7), 3);
+    assert_eq!(ct_fold_diff(0, 42, 42), 0);
+    assert_eq!(ct_fold_diff(0, 42, 99), 1);
+}

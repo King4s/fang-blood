@@ -1,4 +1,4 @@
-# fang-blood (`v0.7.0`)
+# fang-blood (`v0.8.0`)
 
 Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **zero external Cargo crates** (`std` + sibling read-only `path = "../fang"`), `#![forbid(unsafe_code)]`, zero Clippy warnings (`-D warnings`).
 
@@ -13,7 +13,7 @@ cargo test
 cargo build --release
 ```
 
-## 21 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
+## 26 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
 
 | Kernel | VCs | Purpose |
 |---|---|---|
@@ -38,8 +38,13 @@ cargo build --release
 | `schedule_kernel.fg` | `12/12` | 5-field cron validation & monotonic minute ticking |
 | `wire_kernel.fg` | `3/3` | WebSocket payload limit, Protobuf wire types & varint steps |
 | `contract_advisor_kernel.fg` | `5/5` | Contract strength score (0–100) & Liskov compatibility gate |
+| `crypto_kernel.fg` | `9/9` | KDF iteration/length bounds, Merkle depth/parent & CT byte fold |
+| `crdt_kernel.fg` | `6/6` | CRDT node bounds, GCounter merge/inc & LWW ordering |
+| `workflow_kernel.fg` | `10/10` | Workflow step cap, bounded retries & LIFO compensation count |
+| `scanner_kernel.fg` | `6/6` | Binary scan window bounds, rule cap & string length cap |
+| `policy_kernel.fg` | `3/3` | Default-deny RBAC/ABAC deny-overrides & allow-overrides |
 
-Total: **271/271 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
+Total: **305/305 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
 
 ## Shipped Releases
 
@@ -49,6 +54,7 @@ Total: **271/271 VCs proved**, `fang audit --strict --no-alloc --no-recursion` c
 - **v0.5.0:** `sql_kernel` + `cache_pruner` + `codec_kernel`, `map`/`show`/`lint --dead --fix`/`rewrite`, extended test runner (`--list`/`-k`/`--failed`/`--last`/`--slowest`/`--seeds`/`--fuzz`/`fb1_` replay/`--trace`), `MemSql`, `@derive(SqlRow/Eq/Show/Copy)` + `service HttpApi`, `cache prune` (85% LRU), `profile`, `guide`, `pkg` + lockfile, stdlib batteries, `grep`/`fd`/`jq`, `build --emit`, `run -- args`, `--self-profile`, `editors/`.
 - **v0.6.0 (Next 10):** Full-body `show` + transitive `impact` (`impact_kernel`), `MemSql` v2 (`INNER JOIN`, `GROUP BY`/`HAVING`, `DISTINCT`, `BEGIN`/`COMMIT`/`ROLLBACK`), LZ77 + POSIX `tar` + stored `zip` (`archive_kernel`), `TokenBucket`/`RetryPolicy`/`CircuitBreaker`/`MetricsRegistry` (`resilience_kernel`), nested YAML + JSON Schema + Markdown AST + dev HS256 JWT (`jwt_policy_kernel`), temporal `leads_to` (`P ~> Q`) + multi-invariants + interactive HTML/SVG state graph, multi-branch `if/else if/else` + pure C `while` loop lifter with auto `decreases`, fixed-point `Decimal` (`decimal_kernel`) + RFC-3339 `DateTimeUtc` + safe UTF-8 slicing, CI `ratchet-diff` + SARIF v2.1.0, `eval` + atomic `fb_pipeline` MCP orchestrator (**45 MCP tools**).
 - **v0.7.0 (Next 10):** Offline `binfmt` PE/ELF/Mach-O/WASM header + entropy inspector (`binfmt_kernel`), generational `SlotMap` + `PrefixTrie` + `BloomFilter` (`datastruct_kernel`), verified 5-field `CronExpr` + virtual `FakeClock` timeline (`schedule_kernel`), HTTP/1.1 + RFC-6455 WebSocket + Protobuf + CBOR wire codecs (`wire_kernel`), contract strength advisor + Liskov compatibility checker (`contract_advisor_kernel`), offline/Zword binary diff (`re-diff`), deterministic Raft-lite cluster simulator with partition/heal invariants (`cluster-sim`), zero-dep XML/HTML extractor + dark SVG bar charts (embedded in `report`), interactive `repl` + `watch --fbg`, all-in-one `release-check` + `bench_diff` (**55 MCP tools**).
+- **v0.8.0 (Next 10):** Pure-Rust HMAC-SHA256 / HKDF-SHA256 / PBKDF2-HMAC-SHA256 / constant-time eq & `MerkleTree` inclusion proofs in `cert-bundle` (`crypto_kernel`), CRDTs (`GCounter`, `PnCounter`, `LwwRegister`, `OrSet`) + hash-chained `EventLog` + law verifier (`crdt_kernel`), workflow/saga runner with guards, bounded retries, LIFO compensation rollback & Mermaid (`workflow_kernel`), C→Fang lifter v4 (`for`-loops, `switch/case`, bitfields), offline binary strings + import detection + YARA-lite scanner (`scanner_kernel`), Policy-as-Code RBAC/ABAC engine with conflict audit & who-can-access (`policy_kernel`), `MemSql` v3 (`CREATE INDEX`, `ALTER TABLE ADD COLUMN`, `LEFT JOIN`, `EXPLAIN`, repeatable migrations), persistent `fuzz-corpus` + binary shrinking regression export, offline HTML+SVG `arch-map` explorer, `.fbg` v3 bounded channels, streaming pipelines & `mock_service` overrides (**65 MCP tools**).
 
 ## CLI Quick Reference
 
@@ -71,6 +77,6 @@ fang-blood re-crate /path/to/binary 0x140001010 -o dist/crate
 fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fuzz 4
 ```
 
-## MCP Server (`fang-blood mcp` — 55 tools)
+## MCP Server (`fang-blood mcp` — 65 tools)
 
-`fb_check`, `fb_test_changed`, `fb_model_check`, `fb_provide_sim`, `fb_fbg_run`, `fb_derive`, `fb_workspace_test`, `fb_run`, `fb_bench`, `fb_build`, `fb_re_inspect`, `fb_re_extract`, `fb_re_reconstruct`, `fb_re_rea_call`, `fb_doctor`, `fb_synthesize_spec`, `fb_ledger`, `fb_actor_sim`, `fb_contract_diff`, `fb_repair`, `fb_re_crate`, `fb_cert_bundle`, `fb_re_parity`, `fb_mutate`, `fb_report`, `fb_map`, `fb_show`, `fb_lint`, `fb_sql`, `fb_cache`, `fb_profile`, `fb_guide`, `fb_pkg`, `fb_std`, `fb_grep_jq`, `fb_impact`, `fb_archive`, `fb_resilience`, `fb_doc_auth`, `fb_decimal_time`, `fb_ratchet`, `fb_sarif`, `fb_eval`, `fb_pipeline`, `fb_rewrite`, `fb_binfmt`, `fb_datastruct`, `fb_schedule`, `fb_wire`, `fb_contract_advisor`, `fb_re_diff`, `fb_cluster_sim`, `fb_xml_svg`, `fb_release_check`, `fb_bench_diff`.
+`fb_check`, `fb_test_changed`, `fb_model_check`, `fb_provide_sim`, `fb_fbg_run`, `fb_derive`, `fb_workspace_test`, `fb_run`, `fb_bench`, `fb_build`, `fb_re_inspect`, `fb_re_extract`, `fb_re_reconstruct`, `fb_re_rea_call`, `fb_doctor`, `fb_synthesize_spec`, `fb_ledger`, `fb_actor_sim`, `fb_contract_diff`, `fb_repair`, `fb_re_crate`, `fb_cert_bundle`, `fb_re_parity`, `fb_mutate`, `fb_report`, `fb_map`, `fb_show`, `fb_lint`, `fb_sql`, `fb_cache`, `fb_profile`, `fb_guide`, `fb_pkg`, `fb_std`, `fb_grep_jq`, `fb_impact`, `fb_archive`, `fb_resilience`, `fb_doc_auth`, `fb_decimal_time`, `fb_ratchet`, `fb_sarif`, `fb_eval`, `fb_pipeline`, `fb_rewrite`, `fb_binfmt`, `fb_datastruct`, `fb_schedule`, `fb_wire`, `fb_contract_advisor`, `fb_re_diff`, `fb_cluster_sim`, `fb_xml_svg`, `fb_release_check`, `fb_bench_diff`, `fb_crypto`, `fb_merkle_proof`, `fb_crdt`, `fb_workflow`, `fb_yara`, `fb_policy`, `fb_sql_migrate`, `fb_fuzz_corpus`, `fb_arch_map`, `fb_lifter_v4`.

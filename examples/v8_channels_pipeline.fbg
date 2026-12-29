@@ -1,0 +1,42 @@
+// fang-blood v0.8.0 example: bounded channels, streaming pipelines & mock_service overrides.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn double_val(x: i64) -> i64
+    requires { x >= 0 && x <= 100000 }
+    ensures { result == x * 2 }
+{
+    x * 2
+}
+
+service Auth {
+    fn verify(token: String) -> String
+}
+
+layer Auth.Live: Auth {
+    fn verify(token: String) -> String { "real-auth" }
+}
+
+provide_test "v8_channels_and_pipeline" {
+    provide { Auth.Live } {
+        channel.create("jobs", 4)
+        channel.send("jobs", "build")
+        channel.send("jobs", "verify")
+        assert channel.len("jobs") == "2"
+        let first = channel.recv("jobs")
+        assert first == "build"
+        assert channel.len("jobs") == "1"
+
+        let pos = pipeline.filter_pos("-2,3,-1,5")
+        assert pos == "3,5"
+        let doubled = pipeline.double("2,4")
+        assert doubled == "4,8"
+        let total = pipeline.sum("1,2,3,4")
+        assert total == "10"
+
+        mock_service("Auth.verify", "mocked-ok")
+        assert service Auth.verify("tok") == "mocked-ok"
+    }
+}

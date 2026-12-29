@@ -466,6 +466,31 @@ const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
         include_bytes!("../fang_core/contract_advisor_kernel.fg"),
         include_str!("../fang_core/contract_advisor_kernel.cert.json"),
     ),
+    (
+        "crypto_kernel",
+        include_bytes!("../fang_core/crypto_kernel.fg"),
+        include_str!("../fang_core/crypto_kernel.cert.json"),
+    ),
+    (
+        "crdt_kernel",
+        include_bytes!("../fang_core/crdt_kernel.fg"),
+        include_str!("../fang_core/crdt_kernel.cert.json"),
+    ),
+    (
+        "workflow_kernel",
+        include_bytes!("../fang_core/workflow_kernel.fg"),
+        include_str!("../fang_core/workflow_kernel.cert.json"),
+    ),
+    (
+        "scanner_kernel",
+        include_bytes!("../fang_core/scanner_kernel.fg"),
+        include_str!("../fang_core/scanner_kernel.cert.json"),
+    ),
+    (
+        "policy_kernel",
+        include_bytes!("../fang_core/policy_kernel.fg"),
+        include_str!("../fang_core/policy_kernel.cert.json"),
+    ),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

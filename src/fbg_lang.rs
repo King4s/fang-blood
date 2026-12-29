@@ -258,12 +258,16 @@ struct ProvideCtx<'a> {
     http: LoopbackHttp,
     tape: TapeRng,
     now_ms: u64,
+    v3: crate::fbg_v3::FbgV3State,
 }
 
 fn resolve_expr_str(expr: &str, ctx: &mut ProvideCtx<'_>) -> Result<String, String> {
     let lhs = expr.trim();
     if let Some(val) = ctx.vars.get(lhs) {
         return Ok(val.clone());
+    }
+    if let Some(v3_val) = crate::fbg_v3::try_eval_v3_expr(&mut ctx.v3, lhs)? {
+        return Ok(v3_val);
     }
     if (lhs.starts_with('"') && lhs.ends_with('"') && lhs.len() >= 2)
         || lhs.parse::<i128>().is_ok()
@@ -362,6 +366,10 @@ fn resolve_expr_str(expr: &str, ctx: &mut ProvideCtx<'_>) -> Result<String, Stri
             .trim()
             .split_once('.')
             .ok_or_else(|| format!("service call must be Service.method(): '{}'", svc_method))?;
+        let override_key = format!("{}.{}", svc_name, method_name);
+        if let Some(mocked) = ctx.v3.mock_overrides.get(&override_key) {
+            return Ok(mocked.clone());
+        }
         let layer = ctx
             .active_layers
             .get(svc_name)
@@ -415,9 +423,13 @@ fn run_single_provide_test(
         http: LoopbackHttp::new(),
         tape: TapeRng::from_seed(42),
         now_ms: 0,
+        v3: crate::fbg_v3::FbgV3State::default(),
     };
 
     for stmt in &test.stmts {
+        if crate::fbg_v3::try_exec_v3_stmt(&mut ctx.v3, stmt)? {
+            continue;
+        }
         if let Some(rest) = stmt.strip_prefix("let ") {
             let (name, expr) = rest
                 .split_once('=')

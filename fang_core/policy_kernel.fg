@@ -1,0 +1,63 @@
+// Verified Policy-as-Code default-deny & override kernel for fang-blood v0.8.0.
+
+pub const POLICY_DENY: u64 = 0;
+pub const POLICY_ALLOW: u64 = 1;
+pub const MAX_POLICY_RULES: u64 = 512;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn policy_rule_count_ok(n: u64) -> bool
+    ensures { result == (n <= 512) }
+{
+    n <= 512
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn policy_deny_overrides(any_allow: bool, any_deny: bool) -> u64
+    ensures {
+        (any_deny ==> result == 0)
+        && (!any_allow ==> result == 0)
+        && ((any_allow && !any_deny) ==> result == 1)
+    }
+{
+    if any_deny {
+        0
+    } else if any_allow {
+        1
+    } else {
+        0
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn policy_allow_overrides(any_allow: bool, any_deny: bool) -> u64
+    ensures {
+        (any_allow ==> result == 1)
+        && (!any_allow ==> result == 0)
+    }
+{
+    if any_allow {
+        1
+    } else {
+        0
+    }
+}
+
+#[test]
+fn test_policy_kernel() {
+    assert!(policy_rule_count_ok(512));
+    assert!(!policy_rule_count_ok(513));
+    assert_eq!(policy_deny_overrides(false, false), 0);
+    assert_eq!(policy_deny_overrides(true, false), 1);
+    assert_eq!(policy_deny_overrides(true, true), 0);
+    assert_eq!(policy_allow_overrides(false, false), 0);
+    assert_eq!(policy_allow_overrides(true, true), 1);
+}
