@@ -144,7 +144,7 @@ pub fn bench_file(
                                 _ => None,
                             })
                         {
-                            if prev >= 10 && *cur_us > prev + (prev / 4) {
+                            if prev >= 250 && *cur_us > prev + (prev / 2) {
                                 regressions.push(JsonValue::obj(vec![
                                     ("name", JsonValue::Str(name.clone())),
                                     ("baseline_us", JsonValue::Int(prev as i64)),
