@@ -1,0 +1,56 @@
+// Formally verified binary header bounds, section cap, and entropy classification kernel.
+
+pub const MAX_BIN_SIZE: u64 = 1073741824;
+pub const MAX_SECTIONS: u64 = 256;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bin_slice_in_bounds(file_len: u64, offset: u64, size: u64) -> bool
+    requires { file_len <= MAX_BIN_SIZE && offset <= MAX_BIN_SIZE && size <= MAX_BIN_SIZE }
+    ensures { result == (offset + size <= file_len) }
+{
+    offset + size <= file_len
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bin_section_count_ok(count: u64) -> bool
+    ensures { result == (count <= MAX_SECTIONS) }
+{
+    count <= MAX_SECTIONS
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn entropy_is_packed(scaled_entropy_x100: u64) -> bool
+    requires { scaled_entropy_x100 <= 800 }
+    ensures { result == (scaled_entropy_x100 >= 720) }
+{
+    scaled_entropy_x100 >= 720
+}
+
+#[test]
+fn test_binfmt_kernel() {
+    assert!(bin_slice_in_bounds(1024, 512, 512));
+    assert!(!bin_slice_in_bounds(1024, 512, 513));
+    assert!(bin_section_count_ok(64));
+    assert!(!bin_section_count_ok(257));
+    assert!(entropy_is_packed(750));
+    assert!(!entropy_is_packed(600));
+}
+
+#[prop_test]
+fn prop_binfmt_bounds(a: u64, b: u64) {
+    let flen: u64 = a % (MAX_BIN_SIZE + 1);
+    let off: u64 = b % (MAX_BIN_SIZE + 1);
+    let sz: u64 = (a ^ b) % (MAX_BIN_SIZE + 1);
+    assert_eq!(bin_slice_in_bounds(flen, off, sz), off + sz <= flen);
+    let ent: u64 = a % 801;
+    assert_eq!(entropy_is_packed(ent), ent >= 720);
+}

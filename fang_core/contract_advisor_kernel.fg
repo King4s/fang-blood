@@ -1,0 +1,50 @@
+// Formally verified contract quality score and Liskov substitution compatibility kernel.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn contract_score(
+    has_pure: bool,
+    has_total: bool,
+    has_requires: bool,
+    has_ensures: bool,
+) -> u64
+    ensures { result <= 100 }
+{
+    let p: u64 = if has_pure { 20 } else { 0 };
+    let t: u64 = if has_total { 25 } else { 0 };
+    let r: u64 = if has_requires { 20 } else { 0 };
+    let e: u64 = if has_ensures { 35 } else { 0 };
+    p + t + r + e
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn liskov_ok(requires_weakened_or_eq: bool, ensures_strengthened_or_eq: bool) -> bool
+    ensures { result == (requires_weakened_or_eq && ensures_strengthened_or_eq) }
+{
+    requires_weakened_or_eq && ensures_strengthened_or_eq
+}
+
+#[test]
+fn test_contract_advisor_kernel() {
+    assert_eq!(contract_score(false, false, false, false), 0);
+    assert_eq!(contract_score(true, true, true, true), 100);
+    assert_eq!(contract_score(true, false, false, true), 55);
+    assert!(liskov_ok(true, true));
+    assert!(!liskov_ok(false, true));
+    assert!(!liskov_ok(true, false));
+}
+
+#[prop_test]
+fn prop_contract_advisor_bounds(a: u64, b: u64) {
+    let p: bool = (a & 1) == 1;
+    let t: bool = (a & 2) == 2;
+    let r: bool = (b & 1) == 1;
+    let e: bool = (b & 2) == 2;
+    assert!(contract_score(p, t, r, e) <= 100);
+    assert_eq!(liskov_ok(p, t), p && t);
+}

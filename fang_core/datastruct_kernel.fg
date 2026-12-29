@@ -1,0 +1,74 @@
+// Formally verified SlotMap generation, BloomFilter bit index, and Trie depth kernel.
+
+pub const MAX_SLOTS: u64 = 65536;
+pub const MAX_BLOOM_BITS: u64 = 65536;
+pub const MAX_TRIE_DEPTH: u64 = 128;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn slot_handle_valid(
+    idx: u64,
+    len: u64,
+    handle_gen: u64,
+    slot_gen: u64,
+    occupied: bool,
+) -> bool
+    requires { len <= MAX_SLOTS }
+    ensures { result == (idx < len && occupied && handle_gen == slot_gen) }
+{
+    idx < len && occupied && handle_gen == slot_gen
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn slot_next_gen(cur_gen: u64) -> u64
+    requires { cur_gen < 1000000000 }
+    ensures { result == cur_gen + 1 && result > cur_gen }
+{
+    cur_gen + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bloom_bit_index(hash_val: u64, num_bits: u64) -> u64
+    requires { num_bits >= 1 && num_bits <= MAX_BLOOM_BITS }
+    ensures { result < num_bits }
+{
+    hash_val % num_bits
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn trie_depth_ok(depth: u64) -> bool
+    ensures { result == (depth <= MAX_TRIE_DEPTH) }
+{
+    depth <= MAX_TRIE_DEPTH
+}
+
+#[test]
+fn test_datastruct_kernel() {
+    assert!(slot_handle_valid(0, 10, 1, 1, true));
+    assert!(!slot_handle_valid(0, 10, 1, 2, true));
+    assert!(!slot_handle_valid(0, 10, 1, 1, false));
+    assert!(!slot_handle_valid(10, 10, 1, 1, true));
+    assert_eq!(slot_next_gen(1), 2);
+    assert!(bloom_bit_index(999, 64) < 64);
+    assert!(trie_depth_ok(128));
+    assert!(!trie_depth_ok(129));
+}
+
+#[prop_test]
+fn prop_datastruct_bounds(a: u64, b: u64) {
+    let bits: u64 = (a % MAX_BLOOM_BITS) + 1;
+    assert!(bloom_bit_index(b, bits) < bits);
+    let g: u64 = a % 1000000000;
+    assert!(slot_next_gen(g) > g);
+}

@@ -1,4 +1,4 @@
-# fang-blood (`v0.6.0`)
+# fang-blood (`v0.7.0`)
 
 Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **zero external Cargo crates** (`std` + sibling read-only `path = "../fang"`), `#![forbid(unsafe_code)]`, zero Clippy warnings (`-D warnings`).
 
@@ -13,7 +13,7 @@ cargo test
 cargo build --release
 ```
 
-## 16 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
+## 21 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
 
 | Kernel | VCs | Purpose |
 |---|---|---|
@@ -33,8 +33,13 @@ cargo build --release
 | `resilience_kernel.fg` | `21/21` | Token bucket, exponential backoff loop, 3-state circuit breaker |
 | `jwt_policy_kernel.fg` | `10/10` | JWT `exp`/`nbf` and clock-skew policy bounds |
 | `decimal_kernel.fg` | `16/16` | Scaled fixed-point Decimal arithmetic & basis points |
+| `binfmt_kernel.fg` | `8/8` | Binary slice bounds, section cap & packed entropy threshold |
+| `datastruct_kernel.fg` | `12/12` | Generational `SlotMap` bounds, `PrefixTrie` depth & Bloom index |
+| `schedule_kernel.fg` | `12/12` | 5-field cron validation & monotonic minute ticking |
+| `wire_kernel.fg` | `3/3` | WebSocket payload limit, Protobuf wire types & varint steps |
+| `contract_advisor_kernel.fg` | `5/5` | Contract strength score (0–100) & Liskov compatibility gate |
 
-Total: **231/231 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
+Total: **271/271 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
 
 ## Shipped Releases
 
@@ -43,6 +48,7 @@ Total: **231/231 VCs proved**, `fang audit --strict --no-alloc --no-recursion` c
 - **v0.4.0:** `bfs_parent_kernel` + `cache_policy`, prop-test cache-skip, parallel workspace, parent-pointer BFS + Mermaid `stateDiagram-v2`, `from_json` + `HttpApi` CRUD, richer `.fbg`, compound/ternary lifter, live LSP diagnostics & symbols, CWD-independent `doctor()`, Clippy CI gate.
 - **v0.5.0:** `sql_kernel` + `cache_pruner` + `codec_kernel`, `map`/`show`/`lint --dead --fix`/`rewrite`, extended test runner (`--list`/`-k`/`--failed`/`--last`/`--slowest`/`--seeds`/`--fuzz`/`fb1_` replay/`--trace`), `MemSql`, `@derive(SqlRow/Eq/Show/Copy)` + `service HttpApi`, `cache prune` (85% LRU), `profile`, `guide`, `pkg` + lockfile, stdlib batteries, `grep`/`fd`/`jq`, `build --emit`, `run -- args`, `--self-profile`, `editors/`.
 - **v0.6.0 (Next 10):** Full-body `show` + transitive `impact` (`impact_kernel`), `MemSql` v2 (`INNER JOIN`, `GROUP BY`/`HAVING`, `DISTINCT`, `BEGIN`/`COMMIT`/`ROLLBACK`), LZ77 + POSIX `tar` + stored `zip` (`archive_kernel`), `TokenBucket`/`RetryPolicy`/`CircuitBreaker`/`MetricsRegistry` (`resilience_kernel`), nested YAML + JSON Schema + Markdown AST + dev HS256 JWT (`jwt_policy_kernel`), temporal `leads_to` (`P ~> Q`) + multi-invariants + interactive HTML/SVG state graph, multi-branch `if/else if/else` + pure C `while` loop lifter with auto `decreases`, fixed-point `Decimal` (`decimal_kernel`) + RFC-3339 `DateTimeUtc` + safe UTF-8 slicing, CI `ratchet-diff` + SARIF v2.1.0, `eval` + atomic `fb_pipeline` MCP orchestrator (**45 MCP tools**).
+- **v0.7.0 (Next 10):** Offline `binfmt` PE/ELF/Mach-O/WASM header + entropy inspector (`binfmt_kernel`), generational `SlotMap` + `PrefixTrie` + `BloomFilter` (`datastruct_kernel`), verified 5-field `CronExpr` + virtual `FakeClock` timeline (`schedule_kernel`), HTTP/1.1 + RFC-6455 WebSocket + Protobuf + CBOR wire codecs (`wire_kernel`), contract strength advisor + Liskov compatibility checker (`contract_advisor_kernel`), offline/Zword binary diff (`re-diff`), deterministic Raft-lite cluster simulator with partition/heal invariants (`cluster-sim`), zero-dep XML/HTML extractor + dark SVG bar charts (embedded in `report`), interactive `repl` + `watch --fbg`, all-in-one `release-check` + `bench_diff` (**55 MCP tools**).
 
 ## CLI Quick Reference
 
@@ -65,6 +71,6 @@ fang-blood re-crate /path/to/binary 0x140001010 -o dist/crate
 fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fuzz 4
 ```
 
-## MCP Server (`fang-blood mcp` — 45 tools)
+## MCP Server (`fang-blood mcp` — 55 tools)
 
-`fb_check`, `fb_test_changed`, `fb_model_check`, `fb_provide_sim`, `fb_fbg_run`, `fb_derive`, `fb_workspace_test`, `fb_run`, `fb_bench`, `fb_build`, `fb_re_inspect`, `fb_re_extract`, `fb_re_reconstruct`, `fb_re_rea_call`, `fb_doctor`, `fb_synthesize_spec`, `fb_ledger`, `fb_actor_sim`, `fb_contract_diff`, `fb_repair`, `fb_re_crate`, `fb_cert_bundle`, `fb_re_parity`, `fb_mutate`, `fb_report`, `fb_map`, `fb_show`, `fb_lint`, `fb_sql`, `fb_cache`, `fb_profile`, `fb_guide`, `fb_pkg`, `fb_std`, `fb_grep_jq`, `fb_impact`, `fb_archive`, `fb_resilience`, `fb_doc_auth`, `fb_decimal_time`, `fb_ratchet`, `fb_sarif`, `fb_eval`, `fb_pipeline`, `fb_rewrite`.
+`fb_check`, `fb_test_changed`, `fb_model_check`, `fb_provide_sim`, `fb_fbg_run`, `fb_derive`, `fb_workspace_test`, `fb_run`, `fb_bench`, `fb_build`, `fb_re_inspect`, `fb_re_extract`, `fb_re_reconstruct`, `fb_re_rea_call`, `fb_doctor`, `fb_synthesize_spec`, `fb_ledger`, `fb_actor_sim`, `fb_contract_diff`, `fb_repair`, `fb_re_crate`, `fb_cert_bundle`, `fb_re_parity`, `fb_mutate`, `fb_report`, `fb_map`, `fb_show`, `fb_lint`, `fb_sql`, `fb_cache`, `fb_profile`, `fb_guide`, `fb_pkg`, `fb_std`, `fb_grep_jq`, `fb_impact`, `fb_archive`, `fb_resilience`, `fb_doc_auth`, `fb_decimal_time`, `fb_ratchet`, `fb_sarif`, `fb_eval`, `fb_pipeline`, `fb_rewrite`, `fb_binfmt`, `fb_datastruct`, `fb_schedule`, `fb_wire`, `fb_contract_advisor`, `fb_re_diff`, `fb_cluster_sim`, `fb_xml_svg`, `fb_release_check`, `fb_bench_diff`.

@@ -86,6 +86,10 @@ fn print_usage() {
           dec add|sub|bps <a> <b> | time parse|add|diff|utf8 <args...>\n\
           ratchet [dir] [--baseline f] [--write-baseline f] | sarif [dir] [-o out.sarif]\n\
           eval \"fn(args)\" --fg <file.fg>\n\
+          binfmt <file> | ds slotmap|trie|bloom <args...> | schedule cron-next|timeline <args...>\n\
+          wire http|ws|proto|cbor <payload> | advise <file.fg> | liskov <old.fg> <new.fg>\n\
+          re-diff <old_bin> <new_bin> [--zword] | cluster-sim [--nodes N] [--ticks N] [--partition-at T] [--heal-at T]\n\
+          xml <raw-or-file> | chart <title> <k:v,...> | repl | release-check [dir]\n\
           mcp\n\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
@@ -264,7 +268,12 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
             let dir = rest.first().filter(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
             let poll_ms = flag_val(rest, "--poll-ms").and_then(|s| s.parse().ok()).unwrap_or(200);
             let max_ticks = flag_val(rest, "--max-ticks").and_then(|s| s.parse().ok()).unwrap_or(0);
-            println!("{}", watch_workspace(Path::new(dir), poll_ms, max_ticks)?.to_json());
+            let json = if has_flag(rest, "--fbg") {
+                fang_blood::repl_watch::watch_fbg_and_fg(Path::new(dir), poll_ms, max_ticks)?
+            } else {
+                watch_workspace(Path::new(dir), poll_ms, max_ticks)?
+            };
+            println!("{}", json.to_json());
             Ok(true)
         }
         "run" => {
@@ -386,7 +395,10 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                 Some(res) => res,
                 None => match fang_blood::cli_v6::try_run_v6(other, rest) {
                     Some(res) => res,
-                    None => Err(format!("unknown command '{}'", other)),
+                    None => match fang_blood::cli_v7::try_run_v7(other, rest, &re_cfg) {
+                        Some(res) => res,
+                        None => Err(format!("unknown command '{}'", other)),
+                    },
                 },
             },
         },

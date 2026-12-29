@@ -1,0 +1,55 @@
+// Formally verified WebSocket frame, Protobuf varint, and wire-type bounds kernel.
+
+pub const MAX_WS_PAYLOAD: u64 = 1048576;
+pub const MAX_VARINT_BYTES: u64 = 10;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn ws_frame_len_ok(payload_len: u64) -> bool
+    ensures { result == (payload_len <= MAX_WS_PAYLOAD) }
+{
+    payload_len <= MAX_WS_PAYLOAD
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn varint_step_ok(bytes_read: u64) -> bool
+    ensures { result == (bytes_read < MAX_VARINT_BYTES) }
+{
+    bytes_read < MAX_VARINT_BYTES
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn proto_wire_type_ok(wt: u64) -> bool
+    ensures { result == (wt <= 5) }
+{
+    wt <= 5
+}
+
+#[test]
+fn test_wire_kernel() {
+    assert!(ws_frame_len_ok(0));
+    assert!(ws_frame_len_ok(1048576));
+    assert!(!ws_frame_len_ok(1048577));
+    assert!(varint_step_ok(0));
+    assert!(varint_step_ok(9));
+    assert!(!varint_step_ok(10));
+    assert!(proto_wire_type_ok(0));
+    assert!(proto_wire_type_ok(5));
+    assert!(!proto_wire_type_ok(6));
+}
+
+#[prop_test]
+fn prop_wire_bounds(a: u64) {
+    let wt: u64 = a % 16;
+    assert_eq!(proto_wire_type_ok(wt), wt <= 5);
+    let br: u64 = a % 20;
+    assert_eq!(varint_step_ok(br), br < MAX_VARINT_BYTES);
+}

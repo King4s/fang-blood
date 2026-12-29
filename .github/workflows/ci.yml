@@ -109,6 +109,12 @@ jobs:
           "$BIN" dec bps 12.34 2500
           "$BIN" time parse 2026-12-29T18:00:00Z
           "$BIN" eval "clamp_page_size(999)" --fg examples/lock_protocol.fg
+          "$BIN" binfmt "$BIN"
+          "$BIN" ds slotmap alpha,beta
+          "$BIN" schedule cron-next "*/5 * * * *" 0
+          "$BIN" advise examples/lock_protocol.fg
+          "$BIN" cluster-sim --nodes 5 --ticks 12 --partition-at 4 --heal-at 8
+          "$BIN" release-check .
           "$BIN" ratchet . --write-baseline "$RUNNER_TEMP/fb-ratchet.json"
           "$BIN" sarif . -o "$RUNNER_TEMP/fb.sarif"
           "$BIN" cert-bundle . -o "$RUNNER_TEMP/fb-bundle.json"
@@ -128,7 +134,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
           .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
 
-      - name: Smoke-test 45-tool MCP server
+      - name: Smoke-test 55-tool MCP server
         working-directory: fang-blood
         shell: bash
         run: |
@@ -151,7 +157,7 @@ jobs:
                   if (m.id === 2) {
                     const count = m.result.tools.length;
                     console.log("CI_MCP_TOOLS=" + count);
-                    if (count !== 45) process.exit(1);
+                    if (count !== 55) process.exit(1);
                     child.stdin.end();
                   }
                 } catch {}

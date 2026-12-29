@@ -77,6 +77,26 @@ pub mod jwt_policy_kernel;
 #[path = "generated/decimal_kernel.rs"]
 pub mod decimal_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/binfmt_kernel.rs"]
+pub mod binfmt_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/datastruct_kernel.rs"]
+pub mod datastruct_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/schedule_kernel.rs"]
+pub mod schedule_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/wire_kernel.rs"]
+pub mod wire_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/contract_advisor_kernel.rs"]
+pub mod contract_advisor_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

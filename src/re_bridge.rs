@@ -441,6 +441,31 @@ const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
         include_bytes!("../fang_core/decimal_kernel.fg"),
         include_str!("../fang_core/decimal_kernel.cert.json"),
     ),
+    (
+        "binfmt_kernel",
+        include_bytes!("../fang_core/binfmt_kernel.fg"),
+        include_str!("../fang_core/binfmt_kernel.cert.json"),
+    ),
+    (
+        "datastruct_kernel",
+        include_bytes!("../fang_core/datastruct_kernel.fg"),
+        include_str!("../fang_core/datastruct_kernel.cert.json"),
+    ),
+    (
+        "schedule_kernel",
+        include_bytes!("../fang_core/schedule_kernel.fg"),
+        include_str!("../fang_core/schedule_kernel.cert.json"),
+    ),
+    (
+        "wire_kernel",
+        include_bytes!("../fang_core/wire_kernel.fg"),
+        include_str!("../fang_core/wire_kernel.cert.json"),
+    ),
+    (
+        "contract_advisor_kernel",
+        include_bytes!("../fang_core/contract_advisor_kernel.fg"),
+        include_str!("../fang_core/contract_advisor_kernel.cert.json"),
+    ),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

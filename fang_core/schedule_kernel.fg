@@ -1,0 +1,89 @@
+// Formally verified 5-field cron bounds and monotonic minute advancement kernel.
+
+pub const MAX_CRON_EPOCH: u64 = 4000000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cron_minute_ok(m: u64) -> bool
+    ensures { result == (m <= 59) }
+{
+    m <= 59
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cron_hour_ok(h: u64) -> bool
+    ensures { result == (h <= 23) }
+{
+    h <= 23
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cron_dom_ok(d: u64) -> bool
+    ensures { result == (d >= 1 && d <= 31) }
+{
+    d >= 1 && d <= 31
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cron_month_ok(m: u64) -> bool
+    ensures { result == (m >= 1 && m <= 12) }
+{
+    m >= 1 && m <= 12
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cron_dow_ok(d: u64) -> bool
+    ensures { result == (d <= 6) }
+{
+    d <= 6
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn next_tick_minute(now_secs: u64) -> u64
+    requires { now_secs <= MAX_CRON_EPOCH }
+    ensures { result > now_secs && result % 60 == 0 }
+{
+    ((now_secs / 60) + 1) * 60
+}
+
+#[test]
+fn test_schedule_kernel() {
+    assert!(cron_minute_ok(59));
+    assert!(!cron_minute_ok(60));
+    assert!(cron_hour_ok(23));
+    assert!(!cron_hour_ok(24));
+    assert!(cron_dom_ok(1));
+    assert!(cron_dom_ok(31));
+    assert!(!cron_dom_ok(0));
+    assert!(cron_month_ok(12));
+    assert!(!cron_month_ok(13));
+    assert!(cron_dow_ok(6));
+    assert!(!cron_dow_ok(7));
+    assert_eq!(next_tick_minute(0), 60);
+    assert_eq!(next_tick_minute(59), 60);
+    assert_eq!(next_tick_minute(60), 120);
+}
+
+#[prop_test]
+fn prop_schedule_bounds(a: u64) {
+    let now: u64 = a % (MAX_CRON_EPOCH + 1);
+    let nxt: u64 = next_tick_minute(now);
+    assert!(nxt > now && nxt % 60 == 0);
+}
