@@ -1,0 +1,21 @@
+{
+  "name": "batteries_full_demo",
+  "max_memfs_bytes": 65536,
+  "seed": 77,
+  "steps": [
+    { "op": "fs_write", "path": "cfg.txt", "content": "ok" },
+    { "op": "fs_assert", "path": "cfg.txt", "equals": "ok" },
+    { "op": "kv_put", "key": "user", "value": "Ada" },
+    { "op": "kv_get_assert", "key": "user", "equals": "Ada" },
+    { "op": "table_insert", "table": "orders", "row": { "customer": "Acme", "total": 45 } },
+    { "op": "table_insert", "table": "orders", "row": { "customer": "Beacon", "total": 180 } },
+    { "op": "table_query_count", "table": "orders", "col": "total", "gt": 100, "expect_count": 1 },
+    { "op": "http_route", "method": "GET", "path": "/users/{id}", "status": 200, "body": "user:{id}" },
+    { "op": "http_call_assert", "method": "GET", "path": "/users/42", "expect_status": 200, "expect_body": "user:42" },
+    { "op": "tape_init", "seed": 12345 },
+    { "op": "tape_pick_assert", "max": 100 },
+    { "op": "race", "tasks": [{ "name": "primary", "duration_ms": 40 }, { "name": "replica", "duration_ms": 10 }], "expect_winner": "replica" },
+    { "op": "timeout", "task_ms": 12, "timeout_ms": 25, "expect_ok": true },
+    { "op": "fang_call", "fn": "clamp_page_size", "args": [50], "expect": 50 }
+  ]
+}

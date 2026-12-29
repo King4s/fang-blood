@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      ZWORD_VERSION: "0.2.7"
+    steps:
+      - name: Checkout sibling Fang library
+        uses: actions/checkout@v4
+        with:
+          repository: King4s/fang
+          ref: main
+          path: fang
+
+      - name: Checkout fang-blood
+        uses: actions/checkout@v4
+        with:
+          path: fang-blood
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install Zword v0.2.7 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/zword"
+          curl -sSL -o "$RUNNER_TEMP/zword.tar.gz" "https://github.com/sai2fast/zword/releases/download/v${ZWORD_VERSION}/zword-v${ZWORD_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          tar -xzf "$RUNNER_TEMP/zword.tar.gz" -C "$RUNNER_TEMP/zword"
+          ZBIN="$(find "$RUNNER_TEMP/zword" -type f -name zword | head -n 1)"
+          ZDIR="$(dirname "$ZBIN")"
+          chmod +x "$ZDIR/zword" "$ZDIR/zword-mcp"
+          echo "REA_ZWORD_COMMAND=$ZDIR/zword" >> "$GITHUB_ENV"
+          echo "REA_ZWORD_MCP_COMMAND=$ZDIR/zword-mcp" >> "$GITHUB_ENV"
+          echo "REA_ZWORD_STORE_DIR=$RUNNER_TEMP/zword-store" >> "$GITHUB_ENV"
+          echo "ZWORD_STATE_DIR=$RUNNER_TEMP/zword-state" >> "$GITHUB_ENV"
+          echo "FANG_BLOOD_CACHE_DIR=$RUNNER_TEMP/fb-cache" >> "$GITHUB_ENV"
+
+      - name: Install Zword v0.2.7 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zdir = Join-Path $env:RUNNER_TEMP 'zword'
+          New-Item -ItemType Directory -Force -Path $zdir | Out-Null
+          $zip = Join-Path $env:RUNNER_TEMP 'zword.zip'
+          curl.exe -sSL -o $zip "https://github.com/sai2fast/zword/releases/download/v$env:ZWORD_VERSION/zword-v$env:ZWORD_VERSION-x86_64-pc-windows-msvc.zip"
+          Expand-Archive -Path $zip -DestinationPath $zdir -Force
+          $zbin = (Get-ChildItem -Recurse -File $zdir -Filter zword.exe | Select-Object -First 1).FullName
+          $zmcp = (Get-ChildItem -Recurse -File $zdir -Filter zword-mcp.exe | Select-Object -First 1).FullName
+          "REA_ZWORD_COMMAND=$($zbin.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REA_ZWORD_MCP_COMMAND=$($zmcp.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REA_ZWORD_STORE_DIR=$((Join-Path $env:RUNNER_TEMP 'zword-store').Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZWORD_STATE_DIR=$((Join-Path $env:RUNNER_TEMP 'zword-state').Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FANG_BLOOD_CACHE_DIR=$((Join-Path $env:RUNNER_TEMP 'fb-cache').Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run cargo test
+        working-directory: fang-blood
+        run: cargo test
+
+      - name: Build release binary
+        working-directory: fang-blood
+        run: cargo build --release
+
+      - name: Verify CLI commands (cross-platform)
+        working-directory: fang-blood
+        shell: bash
+        run: |
+          BIN=./target/release/fang-blood
+          [ -f "${BIN}.exe" ] && BIN="${BIN}.exe"
+          "$BIN" workspace test . --changed
+          "$BIN" dag .
+          "$BIN" actor-sim examples/actor_ring.json
+          "$BIN" mutate fang_core/contract_oracle.fg
+          "$BIN" fbg run examples/app_effects.fbg
+          "$BIN" cert-bundle . -o "$RUNNER_TEMP/fb-bundle.json"
+          "$BIN" cert-bundle --verify "$RUNNER_TEMP/fb-bundle.json"
+
+      - name: Real Zword inspect (Linux)
+        if: runner.os == 'Linux'
+        working-directory: fang-blood
+        run: ./target/release/fang-blood inspect /bin/ls
+
+      - name: Real Zword inspect & re-crate (Windows)
+        if: runner.os == 'Windows'
+        working-directory: fang-blood
+        shell: pwsh
+        run: |
+          .\target\release\fang-blood.exe inspect C:\Windows\System32\whoami.exe | Out-Null
+          $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
+          .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
+
+      - name: Smoke-test 22-tool MCP server
+        working-directory: fang-blood
+        shell: bash
+        run: |
+          node -e '
+            const { spawn } = require("node:child_process");
+            const fs = require("node:fs");
+            const bin = fs.existsSync("./target/release/fang-blood.exe") ? "./target/release/fang-blood.exe" : "./target/release/fang-blood";
+            const child = spawn(bin, ["mcp"], { stdio: ["pipe", "pipe", "pipe"] });
+            let buf = "";
+            const send = o => child.stdin.write(JSON.stringify(o) + "\n");
+            send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "ci", version: "1" } } });
+            send({ jsonrpc: "2.0", method: "notifications/initialized" });
+            send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+            child.stdout.on("data", d => {
+              buf += d.toString();
+              for (const l of buf.split(/\r?\n/)) {
+                if (!l.trim()) continue;
+                try {
+                  const m = JSON.parse(l);
+                  if (m.id === 2) {
+                    const count = m.result.tools.length;
+                    console.log("CI_MCP_TOOLS=" + count);
+                    if (count !== 22) process.exit(1);
+                    child.stdin.end();
+                  }
+                } catch {}
+              }
+            });
+            child.on("close", code => process.exit(code ?? 0));
+          '

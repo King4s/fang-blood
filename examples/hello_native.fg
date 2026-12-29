@@ -1,0 +1,22 @@
+// Standalone verified program for `fang-blood run`.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clamp_score(x: i64) -> i64
+    ensures { result >= 0 && result <= 100 }
+{
+    if x < 0 {
+        0
+    } else if x > 100 {
+        100
+    } else {
+        x
+    }
+}
+
+pub fn main() {
+    let s: i64 = clamp_score(142);
+    print(s);
+}

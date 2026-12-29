@@ -1,0 +1,229 @@
+// Formally verified deterministic kernel for fang-blood.
+// Covers: Blood-style deterministic race/timeout virtual clock math,
+// bounded finite-state model checker budgets, virtual MemFs quota guards,
+// and incremental test-skip gating.
+
+pub const MAX_VIRTUAL_TIME_MS: u64 = 3600000000;
+pub const MAX_MODEL_STATES: u64 = 100000;
+pub const MAX_MODEL_DEPTH: u64 = 64;
+pub const MAX_MEMFS_BYTES: u64 = 16777216;
+
+// ---------------------------------------------------------------------------
+// 1. Deterministic Virtual Clock, Race & Timeout Scheduler
+// ---------------------------------------------------------------------------
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clock_advance(now_ms: u64, delta_ms: u64) -> u64
+    requires { now_ms <= MAX_VIRTUAL_TIME_MS }
+    ensures { result >= now_ms && result <= MAX_VIRTUAL_TIME_MS }
+{
+    let headroom: u64 = MAX_VIRTUAL_TIME_MS - now_ms;
+    if delta_ms <= headroom {
+        now_ms + delta_ms
+    } else {
+        MAX_VIRTUAL_TIME_MS
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn race_winner_index(first_ms: u64, second_ms: u64) -> u64
+    ensures {
+        (first_ms <= second_ms && result == 0)
+            || (first_ms > second_ms && result == 1)
+    }
+{
+    if first_ms <= second_ms {
+        0
+    } else {
+        1
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn race_with_timeout(task_ms: u64, timeout_ms: u64) -> bool
+    ensures { result == (task_ms <= timeout_ms) }
+{
+    task_ms <= timeout_ms
+}
+
+// ---------------------------------------------------------------------------
+// 2. Bounded Finite-State Model Checker Budgets
+// ---------------------------------------------------------------------------
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mc_can_explore(
+    visited: u64,
+    max_states: u64,
+    depth: u64,
+    max_depth: u64,
+) -> bool
+    requires {
+        max_states >= 1
+            && max_states <= MAX_MODEL_STATES
+            && max_depth <= MAX_MODEL_DEPTH
+    }
+    ensures { result == (visited < max_states && depth <= max_depth) }
+{
+    visited < max_states && depth <= max_depth
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mc_next_depth(depth: u64, max_depth: u64) -> u64
+    requires { depth < max_depth && max_depth <= MAX_MODEL_DEPTH }
+    ensures { result == depth + 1 && result <= max_depth }
+{
+    depth + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mc_record_visit(visited: u64, max_states: u64) -> u64
+    requires { visited < max_states && max_states <= MAX_MODEL_STATES }
+    ensures { result == visited + 1 && result <= max_states }
+{
+    visited + 1
+}
+
+// ---------------------------------------------------------------------------
+// 3. Virtual MemFs Quota & Incremental Test-Skip Gate
+// ---------------------------------------------------------------------------
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn memfs_can_write(
+    current_bytes: u64,
+    old_file_bytes: u64,
+    new_file_bytes: u64,
+    max_bytes: u64,
+) -> bool
+    requires {
+        old_file_bytes <= current_bytes
+            && max_bytes >= 1
+            && max_bytes <= MAX_MEMFS_BYTES
+            && new_file_bytes <= MAX_MEMFS_BYTES
+            && current_bytes <= MAX_MEMFS_BYTES
+    }
+    ensures { result == ((current_bytes - old_file_bytes) + new_file_bytes <= max_bytes) }
+{
+    let base: u64 = current_bytes - old_file_bytes;
+    base + new_file_bytes <= max_bytes
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn memfs_after_write(
+    current_bytes: u64,
+    old_file_bytes: u64,
+    new_file_bytes: u64,
+    max_bytes: u64,
+) -> u64
+    requires {
+        old_file_bytes <= current_bytes
+            && max_bytes >= 1
+            && max_bytes <= MAX_MEMFS_BYTES
+            && new_file_bytes <= MAX_MEMFS_BYTES
+            && current_bytes <= MAX_MEMFS_BYTES
+            && (current_bytes - old_file_bytes) + new_file_bytes <= max_bytes
+    }
+    ensures { result == (current_bytes - old_file_bytes) + new_file_bytes && result <= max_bytes }
+{
+    (current_bytes - old_file_bytes) + new_file_bytes
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn test_can_skip(
+    cached_hash: u64,
+    current_hash: u64,
+    cached_passed: bool,
+    force_rerun: bool,
+) -> bool
+    ensures { result == (!force_rerun && cached_passed && cached_hash == current_hash) }
+{
+    !force_rerun && cached_passed && cached_hash == current_hash
+}
+
+// ---------------------------------------------------------------------------
+// Unit & Property Tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn test_clock_and_race() {
+    assert_eq!(clock_advance(100, 40), 140);
+    assert_eq!(clock_advance(MAX_VIRTUAL_TIME_MS - 10, 100), MAX_VIRTUAL_TIME_MS);
+    assert_eq!(race_winner_index(40, 10), 1);
+    assert_eq!(race_winner_index(10, 40), 0);
+    assert_eq!(race_winner_index(25, 25), 0);
+    assert!(race_with_timeout(10, 20));
+    assert!(race_with_timeout(20, 20));
+    assert!(!race_with_timeout(21, 20));
+}
+
+#[test]
+fn test_model_checker_budget() {
+    assert!(mc_can_explore(0, 100, 0, 16));
+    assert!(mc_can_explore(99, 100, 16, 16));
+    assert!(!mc_can_explore(100, 100, 0, 16));
+    assert!(!mc_can_explore(0, 100, 17, 16));
+    assert_eq!(mc_next_depth(3, 16), 4);
+    assert_eq!(mc_record_visit(10, 100), 11);
+}
+
+#[test]
+fn test_memfs_and_skip_gate() {
+    assert!(memfs_can_write(100, 40, 200, 1024));
+    assert_eq!(memfs_after_write(100, 40, 200, 1024), 260);
+    assert!(!memfs_can_write(1000, 0, 100, 1024));
+    assert!(test_can_skip(42, 42, true, false));
+    assert!(!test_can_skip(42, 43, true, false));
+    assert!(!test_can_skip(42, 42, false, false));
+    assert!(!test_can_skip(42, 42, true, true));
+}
+
+#[prop_test]
+fn prop_clock_monotonic(now_ms: u64, delta_ms: u64) {
+    let now: u64 = now_ms % (MAX_VIRTUAL_TIME_MS + 1);
+    let next: u64 = clock_advance(now, delta_ms);
+    assert!(next >= now && next <= MAX_VIRTUAL_TIME_MS);
+}
+
+#[prop_test]
+fn prop_race_tie_breaks_first(first_ms: u64, second_ms: u64) {
+    let winner: u64 = race_winner_index(first_ms, second_ms);
+    if first_ms <= second_ms {
+        assert_eq!(winner, 0);
+    } else {
+        assert_eq!(winner, 1);
+    }
+}
+
+#[prop_test]
+fn prop_mc_budget_bounds(visited: u64, max_states: u64) {
+    let max_s: u64 = (max_states % MAX_MODEL_STATES) + 1;
+    let vis: u64 = visited % max_s;
+    let next: u64 = mc_record_visit(vis, max_s);
+    assert!(next == vis + 1 && next <= max_s);
+}

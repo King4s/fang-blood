@@ -1,0 +1,41 @@
+// In-language Blood-style service / layer / provide_test example (.fbg).
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clamp_limit(raw: i64) -> i64
+    ensures { result >= 1 && result <= 256 }
+{
+    if raw < 1 {
+        1
+    } else if raw > 256 {
+        256
+    } else {
+        raw
+    }
+}
+
+service Users {
+    fn get_name() -> String
+}
+
+layer Users.Live: Users {
+    fn get_name() -> String { "Ada" }
+}
+
+provide_test "full_blood_effects_with_layer" {
+    provide { MemFs, MemKv, LoopbackHttp, FakeClock, Users.Live } {
+        fs.write("page_size.txt", "50")
+        assert fs.read("page_size.txt") == "50"
+        kv.put("owner", "Ada")
+        assert kv.get("owner") == "Ada"
+        http.route("GET", "/users/42", 200, "Ada")
+        assert http.get("/users/42") == "Ada"
+        clock.advance(15)
+        assert clock.now() == 15
+        assert race(primary: 40, replica: 10) == "replica"
+        assert call clamp_limit(999) == 256
+        assert service Users.get_name() == "Ada"
+    }
+}

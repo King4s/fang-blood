@@ -1,0 +1,32 @@
+#![forbid(unsafe_code)]
+
+pub mod actor_sim;
+pub mod batteries;
+pub mod builder;
+pub mod cert_bundle;
+pub mod cli_v3;
+pub mod concurrency;
+pub mod dep_graph;
+pub mod derive_gen;
+pub mod effects_sandbox;
+pub mod fbg_lang;
+pub mod fmt_lint;
+pub mod incremental;
+pub mod ledger;
+pub mod lsp_ext;
+pub mod mcp;
+pub mod mcp_v3;
+pub mod model_check;
+pub mod mutation_gate;
+pub mod re_bridge;
+pub mod re_crate;
+pub mod re_lifter;
+pub mod re_lifter_expr;
+pub mod re_session;
+pub mod repair_loop;
+pub mod report_ui;
+pub mod runner_bench;
+pub mod spec_synth;
+pub mod templates;
+pub mod verified_kernel;
+pub mod workspace;

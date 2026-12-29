@@ -1,0 +1,300 @@
+#![forbid(unsafe_code)]
+
+use std::env;
+use std::path::Path;
+use std::process::ExitCode;
+
+use fang::json::{parse_json, JsonValue};
+use fang_blood::builder::build_verified;
+use fang_blood::concurrency::run_race_exec_demo;
+use fang_blood::derive_gen::generate_derives_file;
+use fang_blood::effects_sandbox::run_scenario_file;
+use fang_blood::fbg_lang::run_fbg_file;
+use fang_blood::fmt_lint::{fmt_file, lint_file};
+use fang_blood::incremental::{check_file_json, run_incremental_tests, TestRunConfig};
+use fang_blood::lsp_ext::run_lsp_ext_server;
+use fang_blood::mcp::run_mcp_stdio;
+use fang_blood::model_check::{run_model_check, ModelCheckConfig};
+use fang_blood::re_bridge::{
+    doctor, re_extract, re_inspect, re_parity, re_rea_call, re_reconstruct_pooled, ReConfig,
+};
+use fang_blood::re_session::PersistentRePool;
+use fang_blood::runner_bench::{bench_file, run_native};
+use fang_blood::templates::scaffold_template;
+use fang_blood::workspace::{run_workspace, watch_workspace};
+
+fn flag_val(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+fn print_usage() {
+    eprintln!(
+        "fang-blood {} — Verified Fang + Blood + Zword + REA AI Tool\n\n\
+        Commands:\n\
+          check <file.fg> [--cache]\n\
+          test <file.fg> [--changed] [--seed <u64>|--replay <u64>] [--cases <n>]\n\
+          model-check <file.fg> --init <fn> --step <fn> --invariant <fn> --actions <csv> [--check-deadlocks] [--eventually <fn>] [--terminal <fn>]\n\
+          sim <scenario.json> [--fg <file.fg>]\n\
+          fbg run <file.fbg>\n\
+          derive <file.fg> -o <dir>\n\
+          race-exec <name:ms,...> [--timeout-ms <n>]\n\
+          workspace check|test [dir] [--changed]\n\
+          watch [dir] [--poll-ms <n>] [--max-ticks <n>]\n\
+          run <file.fg> [--release]\n\
+          bench <file.fg> [--iters <n>] [--baseline <f>] [--write-baseline <f>]\n\
+          build <file.fg> --target rust|wasm|ts|js|c|python|go|schema|all -o <dir>\n\
+          new <dir> [--name <name>] [--template cli|mcp|tui|web]\n\
+          fmt <file.fg> [--check]\n\
+          lint <file.fg>\n\
+          lsp\n\
+          inspect <binary>\n\
+          extract <binary> <fn-or-addr> [-o <out.fg>]\n\
+          reconstruct <binary> <fn-or-addr> -o <out_dir>\n\
+          parity <binary> <fn-or-addr> <file.fg> <fang_fn> [--cases <f>] [--emulate] [--fuzz <n>]\n\
+          rea <tool> [args-json]\n\
+          doctor\n\
+          repair <file.fg> [--apply]\n\
+          contract-diff <old.fg> <new.fg> [--fail-on-regression]\n\
+          dag [dir]\n\
+          actor-sim <scenario.json> [--fg <file.fg>]\n\
+          synthesize-spec <file.fg> <fn> --samples <csv> [--apply]\n\
+          ledger init|upsert|status <ledger.json>\n\
+          re-crate <binary> <addr1,addr2> -o <out_dir>\n\
+          mutate <file.fg>\n\
+          snapshot <snap.txt> --input <file> [--update]\n\
+          cert-bundle <dir> -o <bundle.json> | --verify <bundle.json>\n\
+          report [dir] [-o report.html]\n\
+          mcp",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+fn run() -> Result<bool, String> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+        print_usage();
+        return Ok(true);
+    }
+    if args[0] == "--version" {
+        println!("fang-blood {}", env!("CARGO_PKG_VERSION"));
+        return Ok(true);
+    }
+
+    let cmd = args[0].as_str();
+    let rest = &args[1..];
+    let re_cfg = ReConfig::from_env();
+
+    match cmd {
+        "check" => {
+            let file = rest.first().ok_or("usage: fang-blood check <file.fg> [--cache]")?;
+            let (ok, json) = check_file_json(Path::new(file), has_flag(rest, "--cache"))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "test" => {
+            let file = rest.first().ok_or("usage: fang-blood test <file.fg> [--changed]")?;
+            let mut cfg = TestRunConfig::for_file(Path::new(file));
+            cfg.changed_only = has_flag(rest, "--changed");
+            if let Some(s) = flag_val(rest, "--seed").or_else(|| flag_val(rest, "--replay")) {
+                cfg.seed = s.parse::<u64>().map_err(|_| "invalid seed")?;
+            }
+            if let Some(c) = flag_val(rest, "--cases") {
+                cfg.cases = c.parse::<usize>().map_err(|_| "invalid cases")?.max(1);
+            }
+            let (ok, json) = run_incremental_tests(Path::new(file), &cfg)?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "model-check" => {
+            let file = rest.first().ok_or("missing <file.fg>")?;
+            let actions: Vec<i128> = flag_val(rest, "--actions").ok_or("missing --actions")?
+                .split(',').filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse::<i128>().map_err(|_| format!("invalid action '{}'", s)))
+                .collect::<Result<_, _>>()?;
+            let (ok, json) = run_model_check(
+                Path::new(file),
+                &ModelCheckConfig {
+                    init_fn: flag_val(rest, "--init").ok_or("missing --init")?,
+                    step_fn: flag_val(rest, "--step").ok_or("missing --step")?,
+                    invariant_fn: flag_val(rest, "--invariant").ok_or("missing --invariant")?,
+                    actions,
+                    max_states: flag_val(rest, "--max-states").and_then(|s| s.parse().ok()).unwrap_or(10_000),
+                    max_depth: flag_val(rest, "--max-depth").and_then(|s| s.parse().ok()).unwrap_or(16),
+                    check_deadlocks: has_flag(rest, "--check-deadlocks"),
+                    terminal_fn: flag_val(rest, "--terminal"),
+                    eventually_fn: flag_val(rest, "--eventually"),
+                },
+            )?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "sim" => {
+            let scen = rest.first().ok_or("missing <scenario.json>")?;
+            let fg = flag_val(rest, "--fg");
+            let (ok, json) = run_scenario_file(Path::new(scen), fg.as_deref().map(Path::new))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "fbg" => {
+            let file = if rest.first().map(|s| s.as_str()) == Some("run") { rest.get(1) } else { rest.first() }
+                .ok_or("usage: fang-blood fbg run <file.fbg>")?;
+            let (ok, json) = run_fbg_file(Path::new(file))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "derive" => {
+            let file = rest.first().ok_or("usage: fang-blood derive <file.fg> -o <dir>")?;
+            let out_dir = flag_val(rest, "-o").ok_or("missing -o <dir>")?;
+            println!("{}", generate_derives_file(Path::new(file), Path::new(&out_dir))?.to_json());
+            Ok(true)
+        }
+        "race-exec" => {
+            let spec_csv = rest.first().ok_or("usage: fang-blood race-exec primary:40,replica:10 [--timeout-ms <n>]")?;
+            let specs: Vec<(String, u64)> = spec_csv
+                .split(',')
+                .filter_map(|p| p.split_once(':'))
+                .map(|(n, ms)| (n.trim().to_string(), ms.trim().parse::<u64>().unwrap_or(10)))
+                .collect();
+            let timeout = flag_val(rest, "--timeout-ms").and_then(|s| s.parse::<u64>().ok());
+            let json = run_race_exec_demo(&specs, timeout);
+            let ok = json.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "workspace" => {
+            let sub = rest.first().map(|s| s.as_str()).unwrap_or("test");
+            let dir = rest.get(1).filter(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
+            let run_tests = sub != "check";
+            let (ok, json) = run_workspace(Path::new(dir), run_tests, has_flag(rest, "--changed"), 0x9E37_79B9_7F4A_7C15, 100)?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "watch" => {
+            let dir = rest.first().filter(|s| !s.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
+            let poll_ms = flag_val(rest, "--poll-ms").and_then(|s| s.parse().ok()).unwrap_or(200);
+            let max_ticks = flag_val(rest, "--max-ticks").and_then(|s| s.parse().ok()).unwrap_or(0);
+            println!("{}", watch_workspace(Path::new(dir), poll_ms, max_ticks)?.to_json());
+            Ok(true)
+        }
+        "run" => {
+            let file = rest.first().ok_or("usage: fang-blood run <file.fg> [--release]")?;
+            let (ok, json) = run_native(Path::new(file), has_flag(rest, "--release"))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "bench" => {
+            let file = rest.first().ok_or("usage: fang-blood bench <file.fg>")?;
+            let iters = flag_val(rest, "--iters").and_then(|s| s.parse().ok()).unwrap_or(50);
+            let base = flag_val(rest, "--baseline");
+            let wbase = flag_val(rest, "--write-baseline");
+            let (ok, json) = bench_file(Path::new(file), iters, base.as_deref().map(Path::new), wbase.as_deref().map(Path::new))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "build" => {
+            let file = rest.first().ok_or("usage: fang-blood build <file.fg> --target <lang> -o <dir>")?;
+            let target = flag_val(rest, "--target").unwrap_or_else(|| "rust".into());
+            let out_dir = flag_val(rest, "-o").ok_or("missing -o <dir>")?;
+            let (ok, json) = build_verified(Path::new(file), &target, Path::new(&out_dir))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "new" => {
+            let dir = rest.first().ok_or("usage: fang-blood new <dir> [--name <name>] [--template cli|mcp|tui|web]")?;
+            let name = flag_val(rest, "--name").unwrap_or_else(|| "app_core".into());
+            let template = flag_val(rest, "--template").unwrap_or_else(|| "cli".into());
+            println!("{}", scaffold_template(Path::new(dir), &name, &template)?.to_json());
+            Ok(true)
+        }
+        "fmt" => {
+            let file = rest.first().ok_or("usage: fang-blood fmt <file.fg> [--check]")?;
+            let (ok, json) = fmt_file(Path::new(file), has_flag(rest, "--check"))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "lint" => {
+            let file = rest.first().ok_or("usage: fang-blood lint <file.fg>")?;
+            let (ok, json) = lint_file(Path::new(file))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "lsp" => {
+            run_lsp_ext_server()?;
+            Ok(true)
+        }
+        "inspect" => {
+            let bin = rest.first().ok_or("usage: fang-blood inspect <binary>")?;
+            println!("{}", re_inspect(&re_cfg, Path::new(bin))?.to_json());
+            Ok(true)
+        }
+        "extract" => {
+            let bin = rest.first().ok_or("usage: fang-blood extract <binary> <fn-or-addr> [-o <out.fg>]")?;
+            let target = rest.get(1).ok_or("missing <fn-or-addr>")?;
+            let out_fg = flag_val(rest, "-o");
+            println!("{}", re_extract(&re_cfg, Path::new(bin), target, out_fg.as_deref().map(Path::new))?.to_json());
+            Ok(true)
+        }
+        "reconstruct" => {
+            let bin = rest.first().ok_or("usage: fang-blood reconstruct <binary> <fn-or-addr> -o <out_dir>")?;
+            let target = rest.get(1).ok_or("missing <fn-or-addr>")?;
+            let out_dir = flag_val(rest, "-o").ok_or("missing -o <out_dir>")?;
+            let mut pool = PersistentRePool::new();
+            let (ok, json) = re_reconstruct_pooled(&mut pool, &re_cfg, Path::new(bin), target, Path::new(&out_dir))?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "parity" => {
+            if rest.len() < 4 {
+                return Err("usage: fang-blood parity <binary> <fn-or-addr> <file.fg> <fang_fn> [--cases <f>] [--emulate] [--fuzz <n>]".into());
+            }
+            let cases = flag_val(rest, "--cases");
+            let fuzz = flag_val(rest, "--fuzz").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let (ok, json) = re_parity(
+                &re_cfg,
+                Path::new(&rest[0]),
+                &rest[1],
+                Path::new(&rest[2]),
+                &rest[3],
+                cases.as_deref().map(Path::new),
+                has_flag(rest, "--emulate"),
+                fuzz,
+            )?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "rea" => {
+            let tool = rest.first().ok_or("usage: fang-blood rea <tool> [args-json]")?;
+            let args_json = match rest.get(1) { Some(raw) => parse_json(raw)?, None => JsonValue::obj(vec![]) };
+            println!("{}", re_rea_call(&re_cfg, tool, args_json)?.to_json());
+            Ok(true)
+        }
+        "doctor" => {
+            let json = doctor(&re_cfg);
+            let ok = json.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            println!("{}", json.to_json());
+            Ok(ok)
+        }
+        "mcp" => {
+            run_mcp_stdio()?;
+            Ok(true)
+        }
+        other => match fang_blood::cli_v3::try_run_v3(other, rest, &re_cfg) {
+            Some(res) => res,
+            None => Err(format!("unknown command '{}'", other)),
+        },
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(msg) => {
+            eprintln!("error: {}", msg);
+            ExitCode::from(2)
+        }
+    }
+}

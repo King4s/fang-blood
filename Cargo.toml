@@ -1,0 +1,17 @@
+[package]
+name = "fang-blood"
+version = "0.3.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Fang-Build (Blood) + Zword + REA: Verified AI systems builder with incremental tests, deterministic effect sandboxes, model checking, and native binary reconstruction"
+
+[lib]
+name = "fang_blood"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fang-blood"
+path = "src/main.rs"
+
+[dependencies]
+fang = { path = "../fang" }

@@ -1,0 +1,116 @@
+// Example bounded lock/counter state machine for fang-blood model-check,
+// incremental test skipping, property-test replay, and certified build.
+// State encoding:
+//   state in 0..=4: holder_count (0 = unlocked, 1..=2 = shared readers, 10 = exclusive writer)
+// Actions:
+//   0 = noop
+//   1 = acquire_reader
+//   2 = acquire_writer
+//   3 = release_one
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lock_init() -> i64
+    ensures { result == 0 }
+{
+    0
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lock_step(state: i64, action: i64) -> i64
+    ensures { result >= 0 && result <= 10 }
+{
+    if action == 1 {
+        if state >= 0 && state < 2 {
+            state + 1
+        } else if state >= 0 && state <= 10 {
+            state
+        } else {
+            0
+        }
+    } else if action == 2 {
+        if state == 0 {
+            10
+        } else if state >= 0 && state <= 10 {
+            state
+        } else {
+            0
+        }
+    } else if action == 3 {
+        if state == 10 {
+            0
+        } else if state > 0 && state <= 2 {
+            state - 1
+        } else {
+            0
+        }
+    } else if state >= 0 && state <= 10 {
+        state
+    } else {
+        0
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lock_invariant(state: i64) -> bool
+    ensures { result == (state == 0 || state == 1 || state == 2 || state == 10) }
+{
+    state == 0 || state == 1 || state == 2 || state == 10
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn clamp_page_size(raw: i64) -> i64
+    ensures { result >= 1 && result <= 256 }
+{
+    if raw < 1 {
+        1
+    } else if raw > 256 {
+        256
+    } else {
+        raw
+    }
+}
+
+#[test]
+fn test_lock_transitions() {
+    let s0: i64 = lock_init();
+    assert!(lock_invariant(s0));
+    let s1: i64 = lock_step(s0, 1);
+    assert_eq!(s1, 1);
+    let s2: i64 = lock_step(s1, 2);
+    assert_eq!(s2, 1);
+    let s3: i64 = lock_step(s1, 1);
+    assert_eq!(s3, 2);
+    let s4: i64 = lock_step(s3, 3);
+    assert_eq!(s4, 1);
+    let s5: i64 = lock_step(s4, 3);
+    assert_eq!(s5, 0);
+    let s6: i64 = lock_step(s5, 2);
+    assert_eq!(s6, 10);
+    assert!(lock_invariant(s6));
+    assert_eq!(lock_step(s6, 3), 0);
+}
+
+#[test]
+fn test_clamp_page_size() {
+    assert_eq!(clamp_page_size(0), 1);
+    assert_eq!(clamp_page_size(50), 50);
+    assert_eq!(clamp_page_size(999), 256);
+}
+
+#[prop_test]
+fn prop_clamp_bounded(raw: i64) {
+    let v: i64 = clamp_page_size(raw);
+    assert!(v >= 1 && v <= 256);
+}

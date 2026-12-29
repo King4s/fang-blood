@@ -1,0 +1,22 @@
+{
+  "name": "blood_race_memfs_demo",
+  "max_memfs_bytes": 65536,
+  "steps": [
+    { "op": "fs_write", "path": "page_size.txt", "content": "50" },
+    { "op": "fs_assert", "path": "page_size.txt", "equals": "50" },
+    {
+      "op": "race",
+      "tasks": [
+        { "name": "primary", "duration_ms": 40, "value": "primary" },
+        { "name": "replica", "duration_ms": 10, "value": "replica" }
+      ],
+      "expect_winner": "replica"
+    },
+    { "op": "timeout", "name": "fast_read", "task_ms": 12, "timeout_ms": 25, "expect_ok": true },
+    { "op": "timeout", "name": "slow_read", "task_ms": 80, "timeout_ms": 25, "expect_ok": false },
+    { "op": "fang_call", "fn": "clamp_page_size", "args": [50], "expect": 50 },
+    { "op": "fang_call", "fn": "lock_step", "args": [0, 2], "expect": 10 },
+    { "op": "fs_write", "path": "winner.txt", "content": "replica" },
+    { "op": "fs_assert", "path": "winner.txt", "equals": "replica" }
+  ]
+}

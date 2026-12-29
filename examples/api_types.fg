@@ -1,0 +1,23 @@
+// Example structs with compile-time //@derive(...) directives.
+
+//@derive(Json, Cli, HttpApi, KvRow)
+pub struct User {
+    id: i64,
+    name: String,
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn valid_user_id(id: i64) -> bool
+    ensures { result == (id >= 1) }
+{
+    id >= 1
+}
+
+#[test]
+fn test_valid_user_id() {
+    assert!(valid_user_id(1));
+    assert!(!valid_user_id(0));
+}

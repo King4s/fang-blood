@@ -1,0 +1,81 @@
+// Formally verified bounded ring-mailbox & round-robin scheduler kernel for actor_sim.
+
+pub const MAX_MAILBOX_CAP: u64 = 1024;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mailbox_can_enqueue(len: u64, cap: u64) -> bool
+    requires { cap >= 1 && cap <= MAX_MAILBOX_CAP && len <= cap }
+    ensures { result == (len < cap) }
+{
+    len < cap
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mailbox_enqueue_tail(tail: u64, cap: u64) -> u64
+    requires { cap >= 1 && cap <= MAX_MAILBOX_CAP && tail < cap }
+    ensures { result < cap }
+{
+    if tail + 1 == cap {
+        0
+    } else {
+        tail + 1
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mailbox_dequeue_head(head: u64, cap: u64) -> u64
+    requires { cap >= 1 && cap <= MAX_MAILBOX_CAP && head < cap }
+    ensures { result < cap }
+{
+    if head + 1 == cap {
+        0
+    } else {
+        head + 1
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn actor_next_turn(cur_actor: u64, actor_count: u64) -> u64
+    requires { actor_count >= 1 && actor_count <= 256 && cur_actor < actor_count }
+    ensures { result < actor_count }
+{
+    if cur_actor + 1 == actor_count {
+        0
+    } else {
+        cur_actor + 1
+    }
+}
+
+#[test]
+fn test_actor_router() {
+    assert!(mailbox_can_enqueue(0, 4));
+    assert!(!mailbox_can_enqueue(4, 4));
+    assert_eq!(mailbox_enqueue_tail(2, 4), 3);
+    assert_eq!(mailbox_enqueue_tail(3, 4), 0);
+    assert_eq!(mailbox_dequeue_head(3, 4), 0);
+    assert_eq!(actor_next_turn(0, 3), 1);
+    assert_eq!(actor_next_turn(2, 3), 0);
+}
+
+#[prop_test]
+fn prop_ring_indices_stay_in_bounds(idx: u64, cap_raw: u64) {
+    let cap: u64 = (cap_raw % MAX_MAILBOX_CAP) + 1;
+    let i: u64 = idx % cap;
+    assert!(mailbox_enqueue_tail(i, cap) < cap);
+    assert!(mailbox_dequeue_head(i, cap) < cap);
+    let ac: u64 = (cap_raw % 256) + 1;
+    let a: u64 = idx % ac;
+    assert!(actor_next_turn(a, ac) < ac);
+}

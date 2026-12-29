@@ -1,0 +1,381 @@
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use fang::interp::{eval_call, Value};
+use fang::json::{parse_json, JsonValue};
+use fang::prover::SolverMode;
+
+use crate::builder::build_verified;
+use crate::re_lifter::{lift_pseudocode_to_fang, run_differential_emulation};
+use crate::re_session::PersistentRePool;
+
+#[derive(Debug, Clone)]
+pub struct ReConfig {
+    pub zword_cmd: String,
+    pub zword_mcp_cmd: String,
+    pub store_dir: Option<String>,
+    pub state_dir: Option<String>,
+    pub rea_entry: Option<String>,
+}
+
+impl ReConfig {
+    pub fn from_env() -> Self {
+        let zword_cmd = env::var("REA_ZWORD_COMMAND")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| if cfg!(windows) { "zword.exe".into() } else { "zword".into() });
+        let zword_mcp_cmd = env::var("REA_ZWORD_MCP_COMMAND")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| if cfg!(windows) { "zword-mcp.exe".into() } else { "zword-mcp".into() });
+        let store_dir = env::var("REA_ZWORD_STORE_DIR").ok().filter(|s| !s.is_empty());
+        let state_dir = env::var("ZWORD_STATE_DIR").ok().filter(|s| !s.is_empty());
+        let rea_entry = env::var("REA_ENTRY_SCRIPT").ok().filter(|s| !s.is_empty());
+        Self {
+            zword_cmd,
+            zword_mcp_cmd,
+            store_dir,
+            state_dir,
+            rea_entry,
+        }
+    }
+}
+
+pub fn zword_import(cfg: &ReConfig, binary: &Path) -> Result<(String, String), String> {
+    let store_dir = cfg
+        .store_dir
+        .clone()
+        .unwrap_or_else(|| env::temp_dir().join("fang-blood-zword-store").display().to_string());
+    let _ = fs::create_dir_all(&store_dir);
+
+    let mut cmd = Command::new(&cfg.zword_cmd);
+    cmd.args(["import", &binary.display().to_string(), "--store", &store_dir]);
+    if let Some(state_dir) = &cfg.state_dir {
+        cmd.env("ZWORD_STATE_DIR", state_dir);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to run zword import ({}): {}", cfg.zword_cmd, e))?;
+    if !out.status.success() {
+        return Err(format!("zword import failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let parsed = parse_json(stdout.trim())
+        .map_err(|e| format!("zword import returned non-JSON '{}': {}", stdout.trim(), e))?;
+    let binary_id = parsed
+        .get("binary_id")
+        .and_then(|v| v.as_str())
+        .ok_or("zword import omitted binary_id")?
+        .to_string();
+    Ok((binary_id, store_dir))
+}
+
+pub fn re_inspect_pooled(
+    pool: &mut PersistentRePool,
+    cfg: &ReConfig,
+    binary: &Path,
+) -> Result<JsonValue, String> {
+    let (binary_id, store_dir) = zword_import(cfg, binary)?;
+    let session = pool.zword_session(cfg, &store_dir)?;
+    let artifact = session.call_tool(
+        "inspect_artifact",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("limit", JsonValue::Int(32))]),
+    )?;
+    let functions = session.call_tool(
+        "list_functions",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("limit", JsonValue::Int(32))]),
+    )?;
+    let strings = session.call_tool(
+        "search_strings",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("limit", JsonValue::Int(16))]),
+    )?;
+
+    Ok(JsonValue::obj(vec![
+        ("ok", JsonValue::Bool(true)),
+        ("binary", JsonValue::Str(binary.display().to_string().replace('\\', "/"))),
+        ("binary_id", JsonValue::Str(binary_id)),
+        ("store_dir", JsonValue::Str(store_dir.replace('\\', "/"))),
+        ("artifact", artifact),
+        ("functions", functions),
+        ("strings", strings),
+    ]))
+}
+
+pub fn re_inspect(cfg: &ReConfig, binary: &Path) -> Result<JsonValue, String> {
+    let mut pool = PersistentRePool::new();
+    re_inspect_pooled(&mut pool, cfg, binary)
+}
+
+pub fn re_extract_pooled(
+    pool: &mut PersistentRePool,
+    cfg: &ReConfig,
+    binary: &Path,
+    target: &str,
+    out_fg: Option<&Path>,
+) -> Result<JsonValue, String> {
+    let (binary_id, store_dir) = zword_import(cfg, binary)?;
+    let session = pool.zword_session(cfg, &store_dir)?;
+    let addr = if target.starts_with("0x") || target.starts_with("0X") {
+        target.to_string()
+    } else {
+        let find_res = session.call_tool(
+            "find_function",
+            JsonValue::obj(vec![
+                ("binary_id", JsonValue::Str(binary_id.clone())),
+                ("query", JsonValue::Str(target.to_string())),
+                ("contains", JsonValue::Bool(false)),
+                ("limit", JsonValue::Int(5)),
+            ]),
+        )?;
+        find_res
+            .get("functions")
+            .and_then(|v| match v {
+                JsonValue::Array(arr) => arr.first(),
+                _ => None,
+            })
+            .and_then(|f| f.get("address"))
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("function '{}' not found in binary", target))?
+            .to_string()
+    };
+
+    let analysis = session.call_tool(
+        "analyze_function",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("address", JsonValue::Str(addr.clone()))]),
+    )?;
+    let decompile = session.call_tool(
+        "decompile",
+        JsonValue::obj(vec![
+            ("binary_id", JsonValue::Str(binary_id.clone())),
+            ("address", JsonValue::Str(addr.clone())),
+            ("max_bytes", JsonValue::Int(16384)),
+            ("budget_ms", JsonValue::Int(20000)),
+        ]),
+    )?;
+    let callers = session.call_tool(
+        "callers",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("address", JsonValue::Str(addr.clone())), ("limit", JsonValue::Int(16))]),
+    )?;
+    let callees = session.call_tool(
+        "callees",
+        JsonValue::obj(vec![("binary_id", JsonValue::Str(binary_id.clone())), ("address", JsonValue::Str(addr.clone())), ("limit", JsonValue::Int(16))]),
+    )?;
+
+    let pseudo = decompile
+        .get("pseudocode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("// (pseudocode unavailable)");
+    let block_count = match analysis.get("block_count") {
+        Some(JsonValue::Int(n)) => *n,
+        _ => 0,
+    };
+    let instruction_count = match analysis.get("instruction_count") {
+        Some(JsonValue::Int(n)) => *n,
+        _ => 0,
+    };
+
+    let lifted = lift_pseudocode_to_fang(
+        &addr,
+        pseudo,
+        block_count,
+        instruction_count,
+        &binary.display().to_string(),
+        &binary_id,
+    );
+
+    if let Some(out_path) = out_fg {
+        if let Some(parent) = out_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        fs::write(out_path, &lifted.fg_source)
+            .map_err(|e| format!("failed writing {}: {}", out_path.display(), e))?;
+    }
+
+    Ok(JsonValue::obj(vec![
+        ("ok", JsonValue::Bool(true)),
+        ("binary_id", JsonValue::Str(binary_id)),
+        ("address", JsonValue::Str(addr)),
+        ("block_count", JsonValue::Int(block_count)),
+        ("instruction_count", JsonValue::Int(instruction_count)),
+        ("lift_mode", JsonValue::Str(lifted.lift_mode)),
+        ("typechecks", JsonValue::Bool(lifted.typechecks)),
+        ("fang_fn", JsonValue::Str(lifted.fn_name)),
+        ("out_fg", out_fg.map(|p| JsonValue::Str(p.display().to_string().replace('\\', "/"))).unwrap_or(JsonValue::Null)),
+        ("fg_skeleton", JsonValue::Str(lifted.fg_source)),
+        ("callers", callers),
+        ("callees", callees),
+    ]))
+}
+
+pub fn re_extract(
+    cfg: &ReConfig,
+    binary: &Path,
+    target: &str,
+    out_fg: Option<&Path>,
+) -> Result<JsonValue, String> {
+    let mut pool = PersistentRePool::new();
+    re_extract_pooled(&mut pool, cfg, binary, target, out_fg)
+}
+
+pub fn re_parity(
+    cfg: &ReConfig,
+    binary: &Path,
+    target: &str,
+    fg_path: &Path,
+    fang_fn: &str,
+    cases_path: Option<&Path>,
+    emulate: bool,
+    fuzz_count: usize,
+) -> Result<(bool, JsonValue), String> {
+    let (_files, checked) = fang::check_file(fg_path).map_err(|(_, diags)| {
+        diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ")
+    })?;
+    let report = fang::verify_program(&checked, SolverMode::Builtin);
+    let arity = checked
+        .fn_map
+        .get(fang_fn)
+        .map(|f| f.params.len())
+        .unwrap_or(1);
+
+    let mut passed = 0i64;
+    let mut failed = 0i64;
+    let mut mismatches = Vec::new();
+    if let Some(cp) = cases_path {
+        let raw_cases = fs::read_to_string(cp)
+            .map_err(|e| format!("failed reading cases '{}': {}", cp.display(), e))?;
+        let parsed_cases = parse_json(&raw_cases)?;
+        let cases = match parsed_cases {
+            JsonValue::Array(arr) => arr,
+            _ => return Err("cases JSON must be an array".into()),
+        };
+        for (idx, case) in cases.iter().enumerate() {
+            let mut args = Vec::new();
+            if let Some(JsonValue::Array(arr)) = case.get("args") {
+                for a in arr {
+                    match a {
+                        JsonValue::Int(n) => args.push(Value::Int(*n as i128)),
+                        JsonValue::Bool(b) => args.push(Value::Bool(*b)),
+                        other => return Err(format!("unsupported parity arg: {:?}", other)),
+                    }
+                }
+            }
+            let got = eval_call(&checked, fang_fn, args)?;
+            let expected = case.get("expect").unwrap_or(&JsonValue::Null);
+            let ok = match (&got, expected) {
+                (Value::Int(a), JsonValue::Int(b)) => *a == *b as i128,
+                (Value::Bool(a), JsonValue::Bool(b)) => *a == *b,
+                _ => false,
+            };
+            if ok {
+                passed += 1;
+            } else {
+                failed += 1;
+                mismatches.push(JsonValue::obj(vec![
+                    ("case_index", JsonValue::Int(idx as i64)),
+                    ("expected", expected.clone()),
+                    ("actual", JsonValue::Str(format!("{:?}", got))),
+                ]));
+            }
+        }
+    }
+
+    let (emu_ok, emu_summary) = if emulate {
+        let mut pool = PersistentRePool::new();
+        let (binary_id, store_dir) = zword_import(cfg, binary)?;
+        let session = pool.zword_session(cfg, &store_dir)?;
+        let count = if fuzz_count > 0 { fuzz_count } else { 4 };
+        run_differential_emulation(session, &binary_id, target, &checked, fang_fn, arity, count, 0xBEEF)?
+    } else {
+        (true, JsonValue::Null)
+    };
+
+    let ok = report.is_ok() && failed == 0 && emu_ok;
+    Ok((
+        ok,
+        JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(ok)),
+            ("smt_verified", JsonValue::Bool(report.is_ok())),
+            ("proved_vcs", JsonValue::Int(report.proved as i64)),
+            ("cases_passed", JsonValue::Int(passed)),
+            ("cases_failed", JsonValue::Int(failed)),
+            ("mismatches", JsonValue::Array(mismatches)),
+            ("differential_emulation", emu_summary),
+        ]),
+    ))
+}
+
+/// One-shot reconstruction pipeline: inspect -> extract/lift -> verify -> certified build.
+pub fn re_reconstruct_pooled(
+    pool: &mut PersistentRePool,
+    cfg: &ReConfig,
+    binary: &Path,
+    target: &str,
+    out_dir: &Path,
+) -> Result<(bool, JsonValue), String> {
+    let _ = fs::create_dir_all(out_dir);
+    let fg_path = out_dir.join("reconstructed.fg");
+    let extracted = re_extract_pooled(pool, cfg, binary, target, Some(&fg_path))?;
+    let (build_ok, build_rep) = build_verified(&fg_path, "rust", out_dir)?;
+    Ok((
+        build_ok,
+        JsonValue::obj(vec![
+            ("ok", JsonValue::Bool(build_ok)),
+            ("fg_path", JsonValue::Str(fg_path.display().to_string().replace('\\', "/"))),
+            ("extract", extracted),
+            ("build", build_rep),
+        ]),
+    ))
+}
+
+pub fn re_rea_call_pooled(
+    pool: &mut PersistentRePool,
+    cfg: &ReConfig,
+    tool_name: &str,
+    tool_args: JsonValue,
+) -> Result<JsonValue, String> {
+    let session = pool.rea_session(cfg)?;
+    session.call_tool(tool_name, tool_args)
+}
+
+pub fn re_rea_call(cfg: &ReConfig, tool_name: &str, tool_args: JsonValue) -> Result<JsonValue, String> {
+    let mut pool = PersistentRePool::new();
+    re_rea_call_pooled(&mut pool, cfg, tool_name, tool_args)
+}
+
+pub fn doctor(cfg: &ReConfig) -> JsonValue {
+    let zword_ver = Command::new(&cfg.zword_cmd)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let rustc_ver = Command::new("rustc")
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let mcp_exists = Path::new(&cfg.zword_mcp_cmd).is_file();
+    let store_exists = cfg.store_dir.as_deref().map(|p| Path::new(p).is_dir()).unwrap_or(false);
+    let state_exists = cfg.state_dir.as_deref().map(|p| Path::new(p).is_dir()).unwrap_or(false);
+    let rea_exists = cfg.rea_entry.as_deref().map(|p| Path::new(p).is_file()).unwrap_or(false);
+    let cert_ok = fs::read_to_string("fang_core/blood_scheduler.cert.json")
+        .ok()
+        .and_then(|s| fang::cert::verify_certificate(&s).ok())
+        .and_then(|v| v.get("valid").and_then(|b| b.as_bool()))
+        .unwrap_or(false);
+
+    JsonValue::obj(vec![
+        ("ok", JsonValue::Bool(zword_ver.is_some() && rustc_ver.is_some())),
+        ("fang_blood_version", JsonValue::Str(env!("CARGO_PKG_VERSION").into())),
+        ("fang_kernel_cert_valid", JsonValue::Bool(cert_ok)),
+        ("rustc", rustc_ver.map(JsonValue::Str).unwrap_or(JsonValue::Null)),
+        ("zword", zword_ver.map(JsonValue::Str).unwrap_or(JsonValue::Null)),
+        ("zword_mcp_found", JsonValue::Bool(mcp_exists)),
+        ("store_dir_exists", JsonValue::Bool(store_exists)),
+        ("state_dir_exists", JsonValue::Bool(state_exists)),
+        ("rea_entry_found", JsonValue::Bool(rea_exists)),
+    ])
+}

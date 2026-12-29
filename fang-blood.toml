@@ -1,0 +1,2 @@
+name = "fang-blood"
+members = ["fang_core", "examples"]

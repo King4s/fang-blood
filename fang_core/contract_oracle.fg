@@ -1,0 +1,88 @@
+// Formally verified interval oracle kernel for emulation-guided spec synthesis.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn interval_expand_min(cur_min: i64, sample: i64) -> i64
+    ensures { result <= cur_min && result <= sample }
+{
+    if sample < cur_min {
+        sample
+    } else {
+        cur_min
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn interval_expand_max(cur_max: i64, sample: i64) -> i64
+    ensures { result >= cur_max && result >= sample }
+{
+    if sample > cur_max {
+        sample
+    } else {
+        cur_max
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn interval_contains(val: i64, lo: i64, hi: i64) -> bool
+    requires { lo <= hi }
+    ensures { result == (val >= lo && val <= hi) }
+{
+    val >= lo && val <= hi
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn classify_range_kind(lo: i64, hi: i64) -> u64
+    requires { lo <= hi }
+    ensures {
+        (lo == hi && result == 0)
+            || (lo > 0 && lo < hi && result == 2)
+            || (lo == 0 && lo < hi && result == 1)
+            || (lo < 0 && lo < hi && result == 3)
+    }
+{
+    if lo == hi {
+        0
+    } else if lo > 0 {
+        2
+    } else if lo == 0 {
+        1
+    } else {
+        3
+    }
+}
+
+#[test]
+fn test_contract_oracle() {
+    assert_eq!(interval_expand_min(10, -5), -5);
+    assert_eq!(interval_expand_min(-5, 3), -5);
+    assert_eq!(interval_expand_max(10, 42), 42);
+    assert_eq!(interval_expand_max(42, 3), 42);
+    assert!(interval_contains(5, 0, 10));
+    assert!(!interval_contains(11, 0, 10));
+    assert_eq!(classify_range_kind(7, 7), 0);
+    assert_eq!(classify_range_kind(0, 100), 1);
+    assert_eq!(classify_range_kind(1, 100), 2);
+    assert_eq!(classify_range_kind(-5, 5), 3);
+}
+
+#[prop_test]
+fn prop_interval_monotone(a: i64, b: i64) {
+    let lo: i64 = interval_expand_min(a, b);
+    let hi: i64 = interval_expand_max(a, b);
+    assert!(lo <= hi);
+    assert!(interval_contains(a, lo, hi));
+    assert!(interval_contains(b, lo, hi));
+    assert!(classify_range_kind(lo, hi) <= 3);
+}

@@ -1,0 +1,108 @@
+// Formally verified kernel for multi-statement C -> Fang IR lifting.
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn mask_shift_amount(shift: u64, width_bits: u64) -> u64
+    requires { width_bits == 8 || width_bits == 16 || width_bits == 32 || width_bits == 64 }
+    ensures { result < width_bits }
+{
+    shift % width_bits
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn op_precedence(op_tag: u64) -> u64
+    ensures { result >= 1 && result <= 7 }
+{
+    if op_tag == 0 {
+        1
+    } else if op_tag == 1 {
+        2
+    } else if op_tag == 2 {
+        3
+    } else if op_tag == 3 {
+        4
+    } else if op_tag == 4 {
+        5
+    } else if op_tag == 5 {
+        6
+    } else {
+        7
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bitwidth_mask(width_bits: u64) -> u64
+    ensures { result >= 255 }
+{
+    if width_bits <= 8 {
+        255
+    } else if width_bits <= 16 {
+        65535
+    } else if width_bits <= 32 {
+        4294967295
+    } else {
+        18446744073709551615
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn paren_balance_ok(buf: &[u8]) -> bool
+    requires { buf.len() <= 4096 }
+    ensures { !result || buf.len() <= 4096 }
+{
+    let n: usize = buf.len();
+    let mut i: usize = 0;
+    let mut depth: u64 = 0;
+    let mut underflow: bool = false;
+
+    while i < n
+        invariant { i <= n && depth <= i as u64 }
+        decreases { n - i }
+    {
+        let ch: u8 = buf[i];
+        if ch == b'(' {
+            depth = depth + 1;
+        } else if ch == b')' {
+            if depth == 0 {
+                underflow = true;
+            } else {
+                depth = depth - 1;
+            }
+        }
+        i = i + 1;
+    }
+
+    !underflow && depth == 0
+}
+
+#[test]
+fn test_ir_lifter_kernel() {
+    assert_eq!(mask_shift_amount(65, 64), 1);
+    assert_eq!(mask_shift_amount(32, 32), 0);
+    assert_eq!(op_precedence(0), 1);
+    assert_eq!(op_precedence(99), 7);
+    assert_eq!(bitwidth_mask(8), 255);
+    assert_eq!(bitwidth_mask(32), 4294967295);
+    assert!(paren_balance_ok(b"(a + (b - c))"));
+    assert!(!paren_balance_ok(b"((a)"));
+    assert!(!paren_balance_ok(b")("));
+}
+
+#[prop_test]
+fn prop_shift_and_precedence_bounded(shift: u64, op_tag: u64) {
+    assert!(mask_shift_amount(shift, 64) < 64);
+    assert!(mask_shift_amount(shift, 32) < 32);
+    let p: u64 = op_precedence(op_tag);
+    assert!(p >= 1 && p <= 7);
+}

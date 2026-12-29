@@ -1,0 +1,73 @@
+// Multi-field Struct state machine for model-check (safety + deadlock + eventually).
+
+pub struct DoorState {
+    open: bool,
+    locked: bool,
+    retries: i64,
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn door_init() -> DoorState
+    ensures { !result.open && result.locked && result.retries == 0 }
+{
+    DoorState { open: false, locked: true, retries: 0 }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn door_step(s: DoorState, action: i64) -> DoorState
+    requires { s.retries >= 0 && s.retries <= 3 }
+    ensures { !(result.open && result.locked) && result.retries >= 0 && result.retries <= 3 }
+{
+    if action == 1 {
+        // unlock
+        DoorState { open: false, locked: false, retries: s.retries }
+    } else if action == 2 {
+        // open if unlocked
+        if !s.locked {
+            DoorState { open: true, locked: false, retries: 0 }
+        } else {
+            let next_r: i64 = if s.retries < 3 { s.retries + 1 } else { 3 };
+            DoorState { open: false, locked: true, retries: next_r }
+        }
+    } else {
+        // close and lock
+        DoorState { open: false, locked: true, retries: 0 }
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn door_invariant(s: DoorState) -> bool
+    ensures { result == (!(s.open && s.locked) && s.retries >= 0 && s.retries <= 3) }
+{
+    !(s.open && s.locked) && s.retries >= 0 && s.retries <= 3
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn door_eventually_unlocked(s: DoorState) -> bool
+    ensures { result == !s.locked }
+{
+    !s.locked
+}
+
+#[test]
+fn test_door_basic() {
+    let s0: DoorState = door_init();
+    assert!(door_invariant(s0));
+    let s1: DoorState = door_step(s0, 1);
+    assert!(!s1.locked);
+    let s2: DoorState = door_step(s1, 2);
+    assert!(s2.open);
+    assert!(door_invariant(s2));
+}
