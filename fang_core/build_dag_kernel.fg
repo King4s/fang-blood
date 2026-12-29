@@ -1,0 +1,33 @@
+// Verified content-addressed build-DAG critical-path kernel for fang-blood v0.11.0.
+
+pub const MAX_BUILD_ACTIONS: u64 = 512;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn action_count_ok(n: u64) -> bool
+    ensures { result == (n <= 512) }
+{
+    n <= 512
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn critical_path_update(cur_ms: u64, edge_ms: u64, best_ms: u64) -> u64
+    requires { cur_ms <= 1000000000 && edge_ms <= 1000000000 && best_ms <= 2000000000 }
+    ensures { result >= best_ms && result >= cur_ms + edge_ms }
+{
+    let cand: u64 = cur_ms + edge_ms;
+    if cand > best_ms { cand } else { best_ms }
+}
+
+#[test]
+fn test_build_dag_kernel() {
+    assert!(action_count_ok(512));
+    assert!(!action_count_ok(513));
+    assert_eq!(critical_path_update(100, 50, 120), 150);
+    assert_eq!(critical_path_update(100, 10, 120), 120);
+}

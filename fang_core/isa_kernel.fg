@@ -1,0 +1,45 @@
+// Verified RV32I RISC-V register, step & memory bounds kernel for fang-blood v0.12.0.
+
+pub const MAX_ISA_STEPS: u64 = 100000;
+pub const MAX_ISA_MEM: u64 = 65536;
+pub const REG_COUNT: u64 = 32;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn reg_id_ok(r: u64) -> bool
+    ensures { result == (r < 32) }
+{
+    r < 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn isa_step_ok(step: u64) -> bool
+    ensures { result == (step < 100000) }
+{
+    step < 100000
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn isa_mem_ok(addr: u64, width: u64) -> bool
+    requires { addr <= 65536 && width >= 1 && width <= 8 }
+    ensures { result == (addr + width <= 65536) }
+{
+    addr + width <= 65536
+}
+
+#[test]
+fn test_isa_kernel() {
+    assert!(reg_id_ok(31));
+    assert!(!reg_id_ok(32));
+    assert!(isa_step_ok(0));
+    assert!(isa_mem_ok(65532, 4));
+    assert!(!isa_mem_ok(65534, 4));
+}

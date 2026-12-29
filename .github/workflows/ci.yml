@@ -130,6 +130,16 @@ jobs:
           "$BIN" dfa-lex "fang 123"
           "$BIN" flags new_ui 5000
           "$BIN" redact "hello user@example.com"
+          "$BIN" lsm
+          "$BIN" vm
+          "$BIN" tx-2pc yes,yes,yes
+          "$BIN" merge3 "a" "b" "a" fail
+          "$BIN" aead "fang-blood"
+          "$BIN" net-pkt example.com
+          "$BIN" huffman "fang-blood verified fang-blood"
+          "$BIN" isa-emu
+          "$BIN" bin-harden "$BIN"
+          "$BIN" scoreboard . -o "$RUNNER_TEMP/fb-scoreboard.html"
           "$BIN" ratchet . --write-baseline "$RUNNER_TEMP/fb-ratchet.json"
           "$BIN" sarif . -o "$RUNNER_TEMP/fb.sarif"
           "$BIN" cert-bundle . -o "$RUNNER_TEMP/fb-bundle.json"
@@ -149,7 +159,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
           .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
 
-      - name: Smoke-test 85-tool MCP server
+      - name: Smoke-test 105-tool MCP server
         working-directory: fang-blood
         shell: bash
         run: |
@@ -172,7 +182,7 @@ jobs:
                   if (m.id === 2) {
                     const count = m.result.tools.length;
                     console.log("CI_MCP_TOOLS=" + count);
-                    if (count !== 85) process.exit(1);
+                    if (count !== 105) process.exit(1);
                     child.stdin.end();
                   }
                 } catch {}

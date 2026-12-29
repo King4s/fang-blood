@@ -1,0 +1,55 @@
+// Verified DNS compression-jump & CIDR/LPM kernel for fang-blood v0.12.0.
+
+pub const MAX_DNS_JUMPS: u64 = 16;
+pub const MAX_CIDR_V4: u64 = 32;
+pub const MAX_CIDR_V6: u64 = 128;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn dns_jump_ok(jumps: u64) -> bool
+    ensures { result == (jumps < 16) }
+{
+    jumps < 16
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cidr_v4_ok(prefix: u64) -> bool
+    ensures { result == (prefix <= 32) }
+{
+    prefix <= 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn cidr_v6_ok(prefix: u64) -> bool
+    ensures { result == (prefix <= 128) }
+{
+    prefix <= 128
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lpm_pick_b(pref_a: u64, pref_b: u64) -> bool
+    ensures { result == (pref_b > pref_a) }
+{
+    pref_b > pref_a
+}
+
+#[test]
+fn test_net_kernel() {
+    assert!(dns_jump_ok(0));
+    assert!(!dns_jump_ok(16));
+    assert!(cidr_v4_ok(24));
+    assert!(!cidr_v4_ok(33));
+    assert!(cidr_v6_ok(64));
+    assert!(lpm_pick_b(16, 24));
+}

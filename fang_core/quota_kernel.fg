@@ -1,0 +1,35 @@
+// Verified multi-tenant quota & metering kernel for fang-blood v0.11.0.
+
+pub const QUOTA_OK: u64 = 0;
+pub const QUOTA_SOFT: u64 = 1;
+pub const QUOTA_HARD: u64 = 2;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn quota_status(used: u64, soft: u64, hard: u64) -> u64
+    requires { soft <= hard }
+    ensures {
+        (used > hard ==> result == 2)
+        && (used <= soft ==> result == 0)
+    }
+{
+    let ok: u64 = 0;
+    let soft_v: u64 = 1;
+    let hard_v: u64 = 2;
+    if used > hard {
+        hard_v
+    } else if used > soft {
+        soft_v
+    } else {
+        ok
+    }
+}
+
+#[test]
+fn test_quota_kernel() {
+    assert_eq!(quota_status(50, 80, 100), 0);
+    assert_eq!(quota_status(90, 80, 100), 1);
+    assert_eq!(quota_status(101, 80, 100), 2);
+}

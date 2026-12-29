@@ -1,0 +1,35 @@
+// Verified 3-way merge conflict detection kernel for fang-blood v0.11.0.
+
+pub const MAX_MERGE_LINES: u64 = 65536;
+pub const MERGE_OURS: u64 = 0;
+pub const MERGE_THEIRS: u64 = 1;
+pub const MERGE_FAIL: u64 = 2;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn merge_lines_ok(n: u64) -> bool
+    ensures { result == (n <= 65536) }
+{
+    n <= 65536
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn merge_has_conflict(ours_chg: bool, theirs_chg: bool, same_edit: bool) -> bool
+    ensures { result == (ours_chg && theirs_chg && !same_edit) }
+{
+    ours_chg && theirs_chg && !same_edit
+}
+
+#[test]
+fn test_merge_kernel() {
+    assert!(merge_lines_ok(1000));
+    assert!(!merge_lines_ok(70000));
+    assert!(merge_has_conflict(true, true, false));
+    assert!(!merge_has_conflict(true, true, true));
+    assert!(!merge_has_conflict(true, false, false));
+}

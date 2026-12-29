@@ -1,0 +1,44 @@
+// Verified RFC 8439 ChaCha20-Poly1305 AEAD bounds kernel for fang-blood v0.12.0.
+
+pub const MAX_AEAD_BYTES: u64 = 16777216;
+pub const NONCE_LEN: u64 = 12;
+pub const TAG_LEN: u64 = 16;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn aead_nonce_ok(len: u64) -> bool
+    ensures { result == (len == 12) }
+{
+    len == 12
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn aead_msg_ok(len: u64) -> bool
+    ensures { result == (len <= 16777216) }
+{
+    len <= 16777216
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn chacha_next_counter(ctr: u64) -> u64
+    requires { ctr < 4294967295 }
+    ensures { result == ctr + 1 && result > ctr }
+{
+    ctr + 1
+}
+
+#[test]
+fn test_aead_kernel() {
+    assert!(aead_nonce_ok(12));
+    assert!(!aead_nonce_ok(8));
+    assert!(aead_msg_ok(1024));
+    assert_eq!(chacha_next_counter(1), 2);
+}

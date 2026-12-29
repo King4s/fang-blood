@@ -1,6 +1,6 @@
 use fang::json::{parse_json, JsonValue};
 
-/// All 37 formally verified Fang kernels embedded for CWD-independent certification checks.
+/// All 53 formally verified Fang kernels embedded for CWD-independent certification checks.
 pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("blood_scheduler", include_bytes!("../fang_core/blood_scheduler.fg"), include_str!("../fang_core/blood_scheduler.cert.json")),
     ("ir_lifter_kernel", include_bytes!("../fang_core/ir_lifter_kernel.fg"), include_str!("../fang_core/ir_lifter_kernel.cert.json")),
@@ -39,6 +39,22 @@ pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("fairq_kernel", include_bytes!("../fang_core/fairq_kernel.fg"), include_str!("../fang_core/fairq_kernel.cert.json")),
     ("automata_kernel", include_bytes!("../fang_core/automata_kernel.fg"), include_str!("../fang_core/automata_kernel.cert.json")),
     ("flags_kernel", include_bytes!("../fang_core/flags_kernel.fg"), include_str!("../fang_core/flags_kernel.cert.json")),
+    ("lsm_kernel", include_bytes!("../fang_core/lsm_kernel.fg"), include_str!("../fang_core/lsm_kernel.cert.json")),
+    ("btree_kernel", include_bytes!("../fang_core/btree_kernel.fg"), include_str!("../fang_core/btree_kernel.cert.json")),
+    ("vm_kernel", include_bytes!("../fang_core/vm_kernel.fg"), include_str!("../fang_core/vm_kernel.cert.json")),
+    ("tx2pc_kernel", include_bytes!("../fang_core/tx2pc_kernel.fg"), include_str!("../fang_core/tx2pc_kernel.cert.json")),
+    ("alloc_kernel", include_bytes!("../fang_core/alloc_kernel.fg"), include_str!("../fang_core/alloc_kernel.cert.json")),
+    ("build_dag_kernel", include_bytes!("../fang_core/build_dag_kernel.fg"), include_str!("../fang_core/build_dag_kernel.cert.json")),
+    ("merge_kernel", include_bytes!("../fang_core/merge_kernel.fg"), include_str!("../fang_core/merge_kernel.cert.json")),
+    ("window_kernel", include_bytes!("../fang_core/window_kernel.fg"), include_str!("../fang_core/window_kernel.cert.json")),
+    ("petri_kernel", include_bytes!("../fang_core/petri_kernel.fg"), include_str!("../fang_core/petri_kernel.cert.json")),
+    ("quota_kernel", include_bytes!("../fang_core/quota_kernel.fg"), include_str!("../fang_core/quota_kernel.cert.json")),
+    ("aead_kernel", include_bytes!("../fang_core/aead_kernel.fg"), include_str!("../fang_core/aead_kernel.cert.json")),
+    ("asn1_kernel", include_bytes!("../fang_core/asn1_kernel.fg"), include_str!("../fang_core/asn1_kernel.cert.json")),
+    ("net_kernel", include_bytes!("../fang_core/net_kernel.fg"), include_str!("../fang_core/net_kernel.cert.json")),
+    ("huffman_kernel", include_bytes!("../fang_core/huffman_kernel.fg"), include_str!("../fang_core/huffman_kernel.cert.json")),
+    ("isa_kernel", include_bytes!("../fang_core/isa_kernel.fg"), include_str!("../fang_core/isa_kernel.cert.json")),
+    ("peg_kernel", include_bytes!("../fang_core/peg_kernel.fg"), include_str!("../fang_core/peg_kernel.cert.json")),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

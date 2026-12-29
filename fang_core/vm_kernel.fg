@@ -1,0 +1,55 @@
+// Verified bytecode VM gas, stack & jump bounds kernel for fang-blood v0.11.0.
+
+pub const MAX_VM_GAS: u64 = 100000;
+pub const MAX_VM_STACK: u64 = 256;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn vm_gas_ok(used: u64, limit: u64) -> bool
+    requires { limit <= 100000 }
+    ensures { result == (used < limit) }
+{
+    used < limit
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn vm_push_ok(sp: u64) -> bool
+    ensures { result == (sp < 256) }
+{
+    sp < 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn vm_pop_ok(sp: u64, need: u64) -> bool
+    ensures { result == (sp >= need) }
+{
+    sp >= need
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn vm_jump_ok(target: u64, code_len: u64) -> bool
+    ensures { result == (target < code_len) }
+{
+    target < code_len
+}
+
+#[test]
+fn test_vm_kernel() {
+    assert!(vm_gas_ok(10, 100));
+    assert!(!vm_gas_ok(100, 100));
+    assert!(vm_push_ok(0));
+    assert!(!vm_push_ok(256));
+    assert!(vm_pop_ok(2, 2));
+    assert!(vm_jump_ok(3, 8));
+}

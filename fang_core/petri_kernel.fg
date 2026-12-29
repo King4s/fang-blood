@@ -1,0 +1,44 @@
+// Verified Petri-net token transition kernel for fang-blood v0.11.0.
+
+pub const MAX_PLACES: u64 = 64;
+pub const MAX_TOKENS: u64 = 100000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn petri_enabled(tokens: u64, weight: u64) -> bool
+    ensures { result == (tokens >= weight) }
+{
+    tokens >= weight
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn petri_consume(tokens: u64, weight: u64) -> u64
+    requires { tokens >= weight && tokens <= 100000 }
+    ensures { result == tokens - weight && result <= tokens }
+{
+    tokens - weight
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn petri_produce(tokens: u64, weight: u64) -> u64
+    requires { tokens <= 100000 && weight <= 10000 }
+    ensures { result == tokens + weight && result >= tokens }
+{
+    tokens + weight
+}
+
+#[test]
+fn test_petri_kernel() {
+    assert!(petri_enabled(3, 2));
+    assert!(!petri_enabled(1, 2));
+    assert_eq!(petri_consume(3, 2), 1);
+    assert_eq!(petri_produce(1, 4), 5);
+}

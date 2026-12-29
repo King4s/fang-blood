@@ -1,0 +1,44 @@
+// Verified streaming window & monotonic watermark kernel for fang-blood v0.11.0.
+
+pub const MAX_WATERMARK: u64 = 4000000000;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn watermark_advance(cur: u64, cand: u64) -> u64
+    ensures { result >= cur && result >= cand }
+{
+    if cand > cur { cand } else { cur }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn event_is_late(event_ts: u64, watermark: u64) -> bool
+    ensures { result == (event_ts < watermark) }
+{
+    event_ts < watermark
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn tumble_start(ts: u64, win_size: u64) -> u64
+    requires { ts <= 4000000000 && win_size >= 1 && win_size <= 86400 }
+    ensures { result <= ts }
+{
+    let zero: u64 = 0;
+    let rem: u64 = ts % win_size;
+    if rem <= ts { ts - rem } else { zero }
+}
+
+#[test]
+fn test_window_kernel() {
+    assert_eq!(watermark_advance(10, 20), 20);
+    assert_eq!(watermark_advance(25, 20), 25);
+    assert!(event_is_late(5, 10));
+    assert_eq!(tumble_start(125, 60), 120);
+}

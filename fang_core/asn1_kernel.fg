@@ -1,0 +1,33 @@
+// Verified ASN.1 DER TLV depth & bounds kernel for fang-blood v0.12.0.
+
+pub const MAX_DER_DEPTH: u64 = 32;
+pub const MAX_DER_LEN: u64 = 1048576;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn der_depth_ok(d: u64) -> bool
+    ensures { result == (d <= 32) }
+{
+    d <= 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn der_tlv_bounds_ok(total: u64, off: u64, len: u64) -> bool
+    requires { total <= 1048576 && off <= 1048576 && len <= 1048576 }
+    ensures { result == (off + len <= total) }
+{
+    off + len <= total
+}
+
+#[test]
+fn test_asn1_kernel() {
+    assert!(der_depth_ok(16));
+    assert!(!der_depth_ok(33));
+    assert!(der_tlv_bounds_ok(100, 20, 80));
+    assert!(!der_tlv_bounds_ok(100, 50, 60));
+}

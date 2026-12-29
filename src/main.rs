@@ -97,6 +97,8 @@ fn print_usage() {
           chaos-net | context-pack <q> | sbom [-o sbom.json]\n\
           geo hash|dist ... | graph | dsp <a> <b> | fairq | dfa-lex <txt> | schema-evo <o> <n>\n\
           flags [key] [bps] [uid] | template <tpl> <json> | redact <txt> | harness-gen <fg> <out>\n\
+          lsm | btree | vm | tx-2pc | allocator | build-dag | merge3 | stream-win | petri | quota\n\
+          aead | asn1 <hex> | net-pkt | huffman | isa-emu | bin-harden <bin> | peg | dedup | openapi <fg> | scoreboard\n\
           mcp\n\\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")
@@ -410,7 +412,13 @@ fn run_inner(args: &[String]) -> Result<bool, String> {
                                 Some(res) => res,
                                 None => match fang_blood::cli_v10::try_run_v10(other, rest) {
                                     Some(res) => res,
-                                    None => Err(format!("unknown command '{}'", other)),
+                                    None => match fang_blood::cli_v11::try_run_v11(other, rest) {
+                                        Some(res) => res,
+                                        None => match fang_blood::cli_v12::try_run_v12(other, rest) {
+                                            Some(res) => res,
+                                            None => Err(format!("unknown command '{}'", other)),
+                                        },
+                                    },
                                 },
                             },
                         },

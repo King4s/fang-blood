@@ -1,0 +1,44 @@
+// Verified canonical Huffman depth & bit-packing kernel for fang-blood v0.12.0.
+
+pub const MAX_HUFF_SYMBOLS: u64 = 256;
+pub const MAX_CODE_BITS: u64 = 32;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn huff_depth_ok(d: u64) -> bool
+    ensures { result == (d <= 32) }
+{
+    d <= 32
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn huff_symbols_ok(n: u64) -> bool
+    ensures { result == (n >= 1 && n <= 256) }
+{
+    n >= 1 && n <= 256
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn bit_pack_bytes(bits: u64) -> u64
+    requires { bits <= 10000000 }
+    ensures { result * 8 >= bits }
+{
+    (bits + 7) / 8
+}
+
+#[test]
+fn test_huffman_kernel() {
+    assert!(huff_depth_ok(16));
+    assert!(!huff_depth_ok(33));
+    assert!(huff_symbols_ok(256));
+    assert_eq!(bit_pack_bytes(0), 0);
+    assert_eq!(bit_pack_bytes(9), 2);
+}

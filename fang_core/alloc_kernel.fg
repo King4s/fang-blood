@@ -1,0 +1,48 @@
+// Verified buddy & slab allocator bounds kernel for fang-blood v0.11.0.
+
+pub const MAX_BUDDY_ORDER: u64 = 16;
+pub const MAX_POOL_BYTES: u64 = 16777216;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn order_ok(ord: u64) -> bool
+    ensures { result == (ord <= 16) }
+{
+    ord <= 16
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn buddy_index(idx: u64) -> u64
+    requires { idx < 1000000 }
+    ensures { result != idx }
+{
+    if idx % 2 == 0 {
+        idx + 1
+    } else {
+        idx - 1
+    }
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn pool_size_ok(sz: u64) -> bool
+    ensures { result == (sz >= 1 && sz <= 16777216) }
+{
+    sz >= 1 && sz <= 16777216
+}
+
+#[test]
+fn test_alloc_kernel() {
+    assert!(order_ok(10));
+    assert!(!order_ok(17));
+    assert_eq!(buddy_index(0), 1);
+    assert_eq!(buddy_index(1), 0);
+    assert!(pool_size_ok(4096));
+}

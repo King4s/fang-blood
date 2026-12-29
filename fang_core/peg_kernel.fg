@@ -1,0 +1,33 @@
+// Verified Packrat PEG recursion depth & position kernel for fang-blood v0.12.0.
+
+pub const MAX_PEG_DEPTH: u64 = 128;
+pub const MAX_PEG_INPUT: u64 = 65536;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn peg_depth_ok(d: u64) -> bool
+    ensures { result == (d <= 128) }
+{
+    d <= 128
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn peg_pos_ok(pos: u64, len: u64) -> bool
+    requires { len <= 65536 }
+    ensures { result == (pos <= len) }
+{
+    pos <= len
+}
+
+#[test]
+fn test_peg_kernel() {
+    assert!(peg_depth_ok(128));
+    assert!(!peg_depth_ok(129));
+    assert!(peg_pos_ok(10, 10));
+    assert!(!peg_pos_ok(11, 10));
+}

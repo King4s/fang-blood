@@ -171,6 +171,75 @@ pub mod automata_kernel;
 #[path = "generated/flags_kernel.rs"]
 pub mod flags_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/lsm_kernel.rs"]
+pub mod lsm_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/btree_kernel.rs"]
+pub mod btree_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/vm_kernel.rs"]
+pub mod vm_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/tx2pc_kernel.rs"]
+pub mod tx2pc_kernel;
+
+#[allow(
+    clippy::double_parens,
+    clippy::manual_range_contains,
+    clippy::assign_op_pattern,
+    clippy::manual_is_multiple_of
+)]
+#[path = "generated/alloc_kernel.rs"]
+pub mod alloc_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/build_dag_kernel.rs"]
+pub mod build_dag_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/merge_kernel.rs"]
+pub mod merge_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern, clippy::implicit_saturating_sub)]
+#[path = "generated/window_kernel.rs"]
+pub mod window_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/petri_kernel.rs"]
+pub mod petri_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/quota_kernel.rs"]
+pub mod quota_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/aead_kernel.rs"]
+pub mod aead_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/asn1_kernel.rs"]
+pub mod asn1_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/net_kernel.rs"]
+pub mod net_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern, clippy::manual_div_ceil)]
+#[path = "generated/huffman_kernel.rs"]
+pub mod huffman_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/isa_kernel.rs"]
+pub mod isa_kernel;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/peg_kernel.rs"]
+pub mod peg_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

@@ -1,0 +1,43 @@
+// Verified B+Tree split & LRU page-cache bounds kernel for fang-blood v0.11.0.
+
+pub const BTREE_ORDER: u64 = 8;
+pub const MAX_BTREE_KEYS: u64 = 16;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn btree_needs_split(len: u64, max_k: u64) -> bool
+    ensures { result == (len > max_k) }
+{
+    len > max_k
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn btree_split_mid(len: u64) -> u64
+    requires { len >= 2 && len <= 64 }
+    ensures { result >= 1 && result < len }
+{
+    len / 2
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn lru_evict_needed(len: u64, cap: u64) -> bool
+    ensures { result == (len > cap) }
+{
+    len > cap
+}
+
+#[test]
+fn test_btree_kernel() {
+    assert!(btree_needs_split(9, 8));
+    assert!(!btree_needs_split(8, 8));
+    assert_eq!(btree_split_mid(8), 4);
+    assert!(lru_evict_needed(5, 4));
+}

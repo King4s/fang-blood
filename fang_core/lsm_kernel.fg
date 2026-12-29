@@ -1,0 +1,44 @@
+// Verified LSM-tree & WAL storage bounds kernel for fang-blood v0.11.0.
+
+pub const MAX_MEMTABLE: u64 = 4096;
+pub const MAX_WAL_FRAME: u64 = 65536;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn wal_frame_ok(len: u64) -> bool
+    ensures { result == (len >= 1 && len <= 65536) }
+{
+    len >= 1 && len <= 65536
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn should_flush(entries: u64, limit: u64) -> bool
+    requires { limit >= 1 && limit <= 4096 }
+    ensures { result == (entries >= limit) }
+{
+    entries >= limit
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn compaction_out_ok(out_len: u64, in_len: u64) -> bool
+    ensures { result == (out_len <= in_len) }
+{
+    out_len <= in_len
+}
+
+#[test]
+fn test_lsm_kernel() {
+    assert!(wal_frame_ok(64));
+    assert!(!wal_frame_ok(0));
+    assert!(should_flush(16, 16));
+    assert!(!should_flush(15, 16));
+    assert!(compaction_out_ok(5, 8));
+}
