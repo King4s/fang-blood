@@ -1,4 +1,4 @@
 /target/
-/.fang-cache/
-/.fang-blood-cache/
+.fang-cache/
+.fang-blood-cache/
 *.tmp

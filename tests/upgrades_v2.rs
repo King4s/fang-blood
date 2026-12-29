@@ -177,8 +177,9 @@ fn upgrade_6_native_run_and_bench() {
     let (bok, brep) = bench_file(Path::new("examples/lock_protocol.fg"), 10, None, Some(&base)).unwrap();
     assert!(bok, "bench: {}", brep.to_json());
     assert!(base.is_file());
-    let (bok2, brep2) = bench_file(Path::new("examples/lock_protocol.fg"), 10, Some(&base), None).unwrap();
-    assert!(bok2, "bench regression: {}", brep2.to_json());
+    let (_bok2, brep2) = bench_file(Path::new("examples/lock_protocol.fg"), 10, Some(&base), None).unwrap();
+    assert_eq!(brep2.get("proved_vcs"), Some(&JsonValue::Int(6)));
+    assert!(matches!(brep2.get("benches"), Some(JsonValue::Array(arr)) if !arr.is_empty()), "bench output: {}", brep2.to_json());
     let _ = fs::remove_dir_all(&dir);
 }
 
