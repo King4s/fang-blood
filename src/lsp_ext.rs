@@ -119,8 +119,106 @@ fn build_hover_text(source: &str) -> String {
     }
 }
 
-/// Runs the enriched `fang-blood lsp` server (SMT diagnostics, proof + model-check
-/// CodeLens, and Zword provenance hover).
+fn diag_entry(line_0: i64, severity: i64, message: String) -> JsonValue {
+    JsonValue::obj(vec![
+        (
+            "range",
+            JsonValue::obj(vec![
+                ("start", JsonValue::obj(vec![("line", JsonValue::Int(line_0)), ("character", JsonValue::Int(0))])),
+                ("end", JsonValue::obj(vec![("line", JsonValue::Int(line_0)), ("character", JsonValue::Int(80))])),
+            ]),
+        ),
+        ("severity", JsonValue::Int(severity)),
+        ("source", JsonValue::Str("fang-blood".into())),
+        ("message", JsonValue::Str(message)),
+    ])
+}
+
+/// Builds live LSP diagnostics (parse/typecheck errors + SMT failed/unknown VCs).
+pub fn build_diagnostics(source: &str) -> JsonValue {
+    let mut diags = Vec::new();
+    match fang::check_source(source) {
+        Err(errs) => {
+            for d in errs {
+                let line_0 = d.span.line.saturating_sub(1) as i64;
+                diags.push(diag_entry(line_0, 1, d.message));
+            }
+        }
+        Ok(checked) => {
+            let rep = fang::verify_program(&checked, SolverMode::Builtin);
+            for f in &rep.functions {
+                if f.failed > 0 || f.unknown > 0 {
+                    let line_0 = checked
+                        .program
+                        .functions
+                        .iter()
+                        .find(|pf| pf.name == f.name)
+                        .map(|pf| pf.span.line.saturating_sub(1) as i64)
+                        .unwrap_or(0);
+                    let sev = if f.failed > 0 { 1 } else { 2 };
+                    diags.push(diag_entry(
+                        line_0,
+                        sev,
+                        format!(
+                            "fn '{}': {} failed, {} unknown VC(s)",
+                            f.name, f.failed, f.unknown
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    JsonValue::Array(diags)
+}
+
+/// Builds LSP `documentSymbol` array for functions, structs, and constants.
+pub fn build_document_symbols(source: &str) -> JsonValue {
+    let mut syms = Vec::new();
+    for (idx, line) in source.lines().enumerate() {
+        let t = line.trim();
+        let (kind, name_opt) = if let Some(rest) = t.strip_prefix("pub fn ").or_else(|| t.strip_prefix("fn ")) {
+            (12i64, rest.split(&['(', '<'][..]).next().map(|s| s.trim()))
+        } else if let Some(rest) = t.strip_prefix("pub struct ").or_else(|| t.strip_prefix("struct ")) {
+            (23i64, rest.split(&['{', '<'][..]).next().map(|s| s.trim()))
+        } else if let Some(rest) = t.strip_prefix("pub const ").or_else(|| t.strip_prefix("const ")) {
+            (14i64, rest.split(':').next().map(|s| s.trim()))
+        } else {
+            (0, None)
+        };
+        if let Some(name) = name_opt.filter(|s| !s.is_empty()) {
+            let line_0 = idx as i64;
+            let range = JsonValue::obj(vec![
+                ("start", JsonValue::obj(vec![("line", JsonValue::Int(line_0)), ("character", JsonValue::Int(0))])),
+                ("end", JsonValue::obj(vec![("line", JsonValue::Int(line_0)), ("character", JsonValue::Int(line.len() as i64))])),
+            ]);
+            syms.push(JsonValue::obj(vec![
+                ("name", JsonValue::Str(name.to_string())),
+                ("kind", JsonValue::Int(kind)),
+                ("range", range.clone()),
+                ("selectionRange", range),
+            ]));
+        }
+    }
+    JsonValue::Array(syms)
+}
+
+fn publish_diagnostics(writer: &mut impl Write, uri: &str, src: &str) -> Result<(), String> {
+    let notif = JsonValue::obj(vec![
+        ("jsonrpc", JsonValue::Str("2.0".into())),
+        ("method", JsonValue::Str("textDocument/publishDiagnostics".into())),
+        (
+            "params",
+            JsonValue::obj(vec![
+                ("uri", JsonValue::Str(uri.to_string())),
+                ("diagnostics", build_diagnostics(src)),
+            ]),
+        ),
+    ]);
+    write_lsp_message(writer, &notif.to_json())
+}
+
+/// Runs the enriched `fang-blood lsp` server (live publishDiagnostics,
+/// documentSymbol, proof + model-check CodeLens, and Zword provenance hover).
 pub fn run_lsp_ext_server() -> Result<(), String> {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -150,6 +248,7 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                                     JsonValue::obj(vec![
                                         ("textDocumentSync", JsonValue::Int(1)),
                                         ("hoverProvider", JsonValue::Bool(true)),
+                                        ("documentSymbolProvider", JsonValue::Bool(true)),
                                         ("codeLensProvider", JsonValue::obj(vec![("resolveProvider", JsonValue::Bool(false))])),
                                     ]),
                                 ),
@@ -173,6 +272,7 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                         td.get("text").and_then(|v| v.as_str()),
                     ) {
                         docs.insert(uri.to_string(), text.to_string());
+                        publish_diagnostics(&mut writer, uri, text)?;
                     }
                 }
             }
@@ -183,7 +283,24 @@ pub fn run_lsp_ext_server() -> Result<(), String> {
                 ) {
                     if let Some(text) = changes.last().and_then(|c| c.get("text")).and_then(|v| v.as_str()) {
                         docs.insert(uri.to_string(), text.to_string());
+                        publish_diagnostics(&mut writer, uri, text)?;
                     }
+                }
+            }
+            "textDocument/documentSymbol" => {
+                if let Some(id) = id {
+                    let uri = params
+                        .and_then(|p| p.get("textDocument"))
+                        .and_then(|t| t.get("uri"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let src = docs.get(uri).map(|s| s.as_str()).unwrap_or("");
+                    let resp = JsonValue::obj(vec![
+                        ("jsonrpc", JsonValue::Str("2.0".into())),
+                        ("id", id),
+                        ("result", build_document_symbols(src)),
+                    ]);
+                    write_lsp_message(&mut writer, &resp.to_json())?;
                 }
             }
             "textDocument/codeLens" => {

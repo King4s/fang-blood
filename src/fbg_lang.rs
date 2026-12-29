@@ -247,121 +247,227 @@ fn parse_csv_args(raw: &str) -> Vec<String> {
     out
 }
 
+struct ProvideCtx<'a> {
+    vars: BTreeMap<String, String>,
+    active_layers: BTreeMap<String, &'a FbgLayer>,
+    checked: &'a fang::ast::CheckedProgram,
+    memfs: MemFs,
+    memkv: MemKv,
+    http: LoopbackHttp,
+    tape: TapeRng,
+    now_ms: u64,
+}
+
+fn resolve_expr_str(expr: &str, ctx: &mut ProvideCtx<'_>) -> Result<String, String> {
+    let lhs = expr.trim();
+    if let Some(val) = ctx.vars.get(lhs) {
+        return Ok(val.clone());
+    }
+    if (lhs.starts_with('"') && lhs.ends_with('"') && lhs.len() >= 2)
+        || lhs.parse::<i128>().is_ok()
+        || lhs == "true"
+        || lhs == "false"
+    {
+        return Ok(strip_quotes(lhs));
+    }
+    if let Some(inner) = lhs.strip_prefix("fs.read(").and_then(|s| s.strip_suffix(')')) {
+        Ok(ctx.memfs.read_text(&strip_quotes(inner)).unwrap_or_default())
+    } else if let Some(inner) = lhs.strip_prefix("kv.get(").and_then(|s| s.strip_suffix(')')) {
+        Ok(ctx.memkv.get(&strip_quotes(inner)).unwrap_or_default())
+    } else if let Some(inner) = lhs
+        .strip_prefix("table.query_gt_count(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let args = parse_csv_args(inner);
+        if args.len() != 3 {
+            return Err(format!("table.query_gt_count expects 3 args in '{}'", lhs));
+        }
+        let min_v = args[2]
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| format!("invalid min value '{}'", args[2]))?;
+        Ok(ctx
+            .memkv
+            .query_gt_i64(&strip_quotes(&args[0]), &strip_quotes(&args[1]), min_v)
+            .len()
+            .to_string())
+    } else if let Some(inner) = lhs.strip_prefix("http.get(").and_then(|s| s.strip_suffix(')')) {
+        Ok(ctx.http.request("GET", &strip_quotes(inner), "").body)
+    } else if lhs == "clock.now()" {
+        Ok(ctx.now_ms.to_string())
+    } else if let Some(inner) = lhs.strip_prefix("tape.pick(").and_then(|s| s.strip_suffix(')')) {
+        let max_v = inner
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| format!("invalid tape.pick bound '{}'", inner))?;
+        Ok(ctx.tape.pick(max_v).to_string())
+    } else if let Some(inner) = lhs.strip_prefix("race(").and_then(|s| s.strip_suffix(')')) {
+        let mut best_name = "";
+        let mut best_ms = u64::MAX;
+        for part in inner.split(',') {
+            if let Some((n, d)) = part.split_once(':') {
+                let ms = d.trim().parse::<u64>().unwrap_or(u64::MAX);
+                if best_ms == u64::MAX || verified_kernel::race_winner_index(best_ms, ms) == 1 {
+                    best_ms = ms;
+                    best_name = n.trim();
+                }
+            }
+        }
+        if best_ms != u64::MAX {
+            ctx.now_ms = verified_kernel::clock_advance(ctx.now_ms, best_ms);
+        }
+        Ok(best_name.to_string())
+    } else if let Some(call_part) = lhs.strip_prefix("call ") {
+        let (fn_name, arg_str) = call_part
+            .split_once('(')
+            .ok_or_else(|| format!("bad call syntax '{}'", lhs))?;
+        let arg_str = arg_str.trim_end_matches(')');
+        let mut vals = Vec::new();
+        for a in parse_csv_args(arg_str) {
+            let resolved = ctx.vars.get(a.trim()).map(|s| s.as_str()).unwrap_or(a.trim());
+            if let Ok(n) = resolved.parse::<i128>() {
+                vals.push(Value::Int(n));
+            } else if resolved == "true" || resolved == "false" {
+                vals.push(Value::Bool(resolved == "true"));
+            } else {
+                vals.push(Value::Str(strip_quotes(resolved)));
+            }
+        }
+        match eval_call(ctx.checked, fn_name.trim(), vals)? {
+            Value::Int(n) => Ok(n.to_string()),
+            Value::Bool(b) => Ok(b.to_string()),
+            Value::Str(s) => Ok(s),
+            other => Ok(format!("{:?}", other)),
+        }
+    } else if let Some(svc_part) = lhs.strip_prefix("service ") {
+        let (svc_method, rest) = svc_part
+            .split_once('(')
+            .ok_or_else(|| format!("bad service syntax '{}'", lhs))?;
+        let arg_str = rest.trim_end_matches(')');
+        let call_args = parse_csv_args(arg_str);
+        let (svc_name, method_name) = svc_method
+            .trim()
+            .split_once('.')
+            .ok_or_else(|| format!("service call must be Service.method(): '{}'", svc_method))?;
+        let layer = ctx
+            .active_layers
+            .get(svc_name)
+            .ok_or_else(|| format!("no layer provided for service '{}'", svc_name))?;
+        let mut rendered = layer
+            .methods
+            .get(method_name)
+            .cloned()
+            .ok_or_else(|| format!("method '{}' missing in layer '{}'", method_name, layer.full_name))?;
+        for (idx, raw_arg) in call_args.iter().enumerate() {
+            let val = ctx
+                .vars
+                .get(raw_arg.trim())
+                .cloned()
+                .unwrap_or_else(|| strip_quotes(raw_arg));
+            rendered = rendered.replace(&format!("{{arg{}}}", idx), &val);
+        }
+        Ok(rendered)
+    } else {
+        Err(format!("unsupported assert/let expr '{}'", lhs))
+    }
+}
+
+fn split_assert_cmp(cond: &str) -> Result<(&str, &str, &str), String> {
+    for op in ["==", "!=", ">", "<"] {
+        if let Some((l, r)) = cond.split_once(op) {
+            return Ok((l.trim(), op, r.trim()));
+        }
+    }
+    Err(format!("assert requires `==`, `!=`, `>`, or `<` in '{}'", cond))
+}
+
 fn run_single_provide_test(
     test: &FbgProvideTest,
     parsed: &ParsedFbg,
     checked: &fang::ast::CheckedProgram,
 ) -> Result<(bool, Option<String>), String> {
-    let mut memfs = MemFs::new(verified_kernel::MAX_MEMFS_BYTES);
-    let mut memkv = MemKv::new();
-    let mut http = LoopbackHttp::new();
-    let mut tape = TapeRng::from_seed(42);
-    let mut now_ms: u64 = 0;
-
     let mut active_layers: BTreeMap<String, &FbgLayer> = BTreeMap::new();
     for prov in &test.providers {
         if let Some(layer) = parsed.layers.get(prov) {
             active_layers.insert(layer.service_name.clone(), layer);
         }
     }
+    let mut ctx = ProvideCtx {
+        vars: BTreeMap::new(),
+        active_layers,
+        checked,
+        memfs: MemFs::new(verified_kernel::MAX_MEMFS_BYTES),
+        memkv: MemKv::new(),
+        http: LoopbackHttp::new(),
+        tape: TapeRng::from_seed(42),
+        now_ms: 0,
+    };
 
     for stmt in &test.stmts {
-        if let Some(inner) = stmt.strip_prefix("fs.write(").and_then(|s| s.strip_suffix(')')) {
+        if let Some(rest) = stmt.strip_prefix("let ") {
+            let (name, expr) = rest
+                .split_once('=')
+                .ok_or_else(|| format!("let binding requires `=` in '{}'", stmt))?;
+            let val = resolve_expr_str(expr, &mut ctx)?;
+            ctx.vars.insert(name.trim().to_string(), val);
+        } else if let Some(inner) = stmt.strip_prefix("fs.write(").and_then(|s| s.strip_suffix(')')) {
             let args = parse_csv_args(inner);
             if args.len() != 2 {
                 return Err(format!("fs.write expects 2 args in '{}'", stmt));
             }
-            memfs.write_text(&strip_quotes(&args[0]), &strip_quotes(&args[1]))?;
+            ctx.memfs.write_text(&strip_quotes(&args[0]), &strip_quotes(&args[1]))?;
         } else if let Some(inner) = stmt.strip_prefix("kv.put(").and_then(|s| s.strip_suffix(')')) {
             let args = parse_csv_args(inner);
             if args.len() != 2 {
                 return Err(format!("kv.put expects 2 args in '{}'", stmt));
             }
-            memkv.put(&strip_quotes(&args[0]), &strip_quotes(&args[1]));
+            ctx.memkv.put(&strip_quotes(&args[0]), &strip_quotes(&args[1]));
+        } else if let Some(inner) = stmt
+            .strip_prefix("table.insert(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let args = parse_csv_args(inner);
+            if args.len() != 3 {
+                return Err(format!("table.insert expects 3 args in '{}'", stmt));
+            }
+            let mut row = BTreeMap::new();
+            row.insert(strip_quotes(&args[1]), strip_quotes(&args[2]));
+            ctx.memkv.insert_row(&strip_quotes(&args[0]), row);
         } else if let Some(inner) = stmt.strip_prefix("http.route(").and_then(|s| s.strip_suffix(')')) {
             let args = parse_csv_args(inner);
             if args.len() != 4 {
                 return Err(format!("http.route expects 4 args in '{}'", stmt));
             }
             let status = args[2].parse::<u16>().unwrap_or(200);
-            http.route(&strip_quotes(&args[0]), &strip_quotes(&args[1]), status, &strip_quotes(&args[3]));
+            ctx.http.route(&strip_quotes(&args[0]), &strip_quotes(&args[1]), status, &strip_quotes(&args[3]));
         } else if let Some(inner) = stmt.strip_prefix("clock.advance(").and_then(|s| s.strip_suffix(')')) {
             let delta = inner.trim().parse::<u64>().unwrap_or(0);
-            now_ms = verified_kernel::clock_advance(now_ms, delta);
+            ctx.now_ms = verified_kernel::clock_advance(ctx.now_ms, delta);
         } else if let Some(cond) = stmt.strip_prefix("assert ") {
-            let (lhs, rhs) = cond
-                .split_once("==")
-                .ok_or_else(|| format!("assert requires `==` in '{}'", stmt))?;
-            let lhs = lhs.trim();
-            let exp = strip_quotes(rhs.trim());
-            let actual = if let Some(inner) = lhs.strip_prefix("fs.read(").and_then(|s| s.strip_suffix(')')) {
-                memfs.read_text(&strip_quotes(inner)).unwrap_or_default()
-            } else if let Some(inner) = lhs.strip_prefix("kv.get(").and_then(|s| s.strip_suffix(')')) {
-                memkv.get(&strip_quotes(inner)).unwrap_or_default()
-            } else if let Some(inner) = lhs.strip_prefix("http.get(").and_then(|s| s.strip_suffix(')')) {
-                http.request("GET", &strip_quotes(inner), "").body
-            } else if lhs == "clock.now()" {
-                now_ms.to_string()
-            } else if lhs == "tape.pick(100)" {
-                tape.pick(100).to_string()
-            } else if let Some(inner) = lhs.strip_prefix("race(").and_then(|s| s.strip_suffix(')')) {
-                let mut best_name = "";
-                let mut best_ms = u64::MAX;
-                for part in inner.split(',') {
-                    if let Some((n, d)) = part.split_once(':') {
-                        let ms = d.trim().parse::<u64>().unwrap_or(u64::MAX);
-                        if best_ms == u64::MAX || verified_kernel::race_winner_index(best_ms, ms) == 1 {
-                            best_ms = ms;
-                            best_name = n.trim();
-                        }
-                    }
+            let (lhs, op, rhs) = split_assert_cmp(cond)?;
+            let actual = resolve_expr_str(lhs, &mut ctx)?;
+            let exp = ctx
+                .vars
+                .get(rhs)
+                .cloned()
+                .unwrap_or_else(|| strip_quotes(rhs));
+            let ok = match op {
+                "==" => actual == exp,
+                "!=" => actual != exp,
+                ">" => {
+                    let a = actual.parse::<i128>().map_err(|_| format!("non-integer lhs '{}' in `{}`", actual, stmt))?;
+                    let b = exp.parse::<i128>().map_err(|_| format!("non-integer rhs '{}' in `{}`", exp, stmt))?;
+                    a > b
                 }
-                if best_ms != u64::MAX {
-                    now_ms = verified_kernel::clock_advance(now_ms, best_ms);
+                "<" => {
+                    let a = actual.parse::<i128>().map_err(|_| format!("non-integer lhs '{}' in `{}`", actual, stmt))?;
+                    let b = exp.parse::<i128>().map_err(|_| format!("non-integer rhs '{}' in `{}`", exp, stmt))?;
+                    a < b
                 }
-                best_name.to_string()
-            } else if let Some(call_part) = lhs.strip_prefix("call ") {
-                let (fn_name, arg_str) = call_part
-                    .split_once('(')
-                    .ok_or_else(|| format!("bad call syntax '{}'", lhs))?;
-                let arg_str = arg_str.trim_end_matches(')');
-                let mut vals = Vec::new();
-                for a in parse_csv_args(arg_str) {
-                    if let Ok(n) = a.parse::<i128>() {
-                        vals.push(Value::Int(n));
-                    } else if a == "true" || a == "false" {
-                        vals.push(Value::Bool(a == "true"));
-                    } else {
-                        vals.push(Value::Str(strip_quotes(&a)));
-                    }
-                }
-                match eval_call(checked, fn_name.trim(), vals)? {
-                    Value::Int(n) => n.to_string(),
-                    Value::Bool(b) => b.to_string(),
-                    Value::Str(s) => s,
-                    other => format!("{:?}", other),
-                }
-            } else if let Some(svc_part) = lhs.strip_prefix("service ") {
-                let (svc_method, _rest) = svc_part
-                    .split_once('(')
-                    .ok_or_else(|| format!("bad service syntax '{}'", lhs))?;
-                let (svc_name, method_name) = svc_method
-                    .trim()
-                    .split_once('.')
-                    .ok_or_else(|| format!("service call must be Service.method(): '{}'", svc_method))?;
-                let layer = active_layers
-                    .get(svc_name)
-                    .ok_or_else(|| format!("no layer provided for service '{}'", svc_name))?;
-                layer
-                    .methods
-                    .get(method_name)
-                    .cloned()
-                    .ok_or_else(|| format!("method '{}' missing in layer '{}'", method_name, layer.full_name))?
-            } else {
-                return Err(format!("unsupported assert lhs '{}'", lhs));
+                _ => false,
             };
-            if actual != exp {
-                return Ok((false, Some(format!("expected '{}' got '{}' in `{}`", exp, actual, stmt))));
+            if !ok {
+                return Ok((false, Some(format!("assertion failed (`{}` {} `{}`) in `{}`", actual, op, exp, stmt))));
             }
         } else {
             return Err(format!("unsupported provide_test statement '{}'", stmt));

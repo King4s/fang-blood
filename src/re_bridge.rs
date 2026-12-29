@@ -219,7 +219,9 @@ pub fn re_extract(
     re_extract_pooled(&mut pool, cfg, binary, target, out_fg)
 }
 
-pub fn re_parity(
+#[allow(clippy::too_many_arguments)]
+pub fn re_parity_pooled(
+    pool: &mut PersistentRePool,
     cfg: &ReConfig,
     binary: &Path,
     target: &str,
@@ -282,7 +284,6 @@ pub fn re_parity(
     }
 
     let (emu_ok, emu_summary) = if emulate {
-        let mut pool = PersistentRePool::new();
         let (binary_id, store_dir) = zword_import(cfg, binary)?;
         let session = pool.zword_session(cfg, &store_dir)?;
         let count = if fuzz_count > 0 { fuzz_count } else { 4 };
@@ -304,6 +305,21 @@ pub fn re_parity(
             ("differential_emulation", emu_summary),
         ]),
     ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn re_parity(
+    cfg: &ReConfig,
+    binary: &Path,
+    target: &str,
+    fg_path: &Path,
+    fang_fn: &str,
+    cases_path: Option<&Path>,
+    emulate: bool,
+    fuzz_count: usize,
+) -> Result<(bool, JsonValue), String> {
+    let mut pool = PersistentRePool::new();
+    re_parity_pooled(&mut pool, cfg, binary, target, fg_path, fang_fn, cases_path, emulate, fuzz_count)
 }
 
 /// One-shot reconstruction pipeline: inspect -> extract/lift -> verify -> certified build.
@@ -344,6 +360,80 @@ pub fn re_rea_call(cfg: &ReConfig, tool_name: &str, tool_args: JsonValue) -> Res
     re_rea_call_pooled(&mut pool, cfg, tool_name, tool_args)
 }
 
+const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
+    (
+        "blood_scheduler",
+        include_bytes!("../fang_core/blood_scheduler.fg"),
+        include_str!("../fang_core/blood_scheduler.cert.json"),
+    ),
+    (
+        "ir_lifter_kernel",
+        include_bytes!("../fang_core/ir_lifter_kernel.fg"),
+        include_str!("../fang_core/ir_lifter_kernel.cert.json"),
+    ),
+    (
+        "contract_oracle",
+        include_bytes!("../fang_core/contract_oracle.fg"),
+        include_str!("../fang_core/contract_oracle.cert.json"),
+    ),
+    (
+        "patch_planner",
+        include_bytes!("../fang_core/patch_planner.fg"),
+        include_str!("../fang_core/patch_planner.cert.json"),
+    ),
+    (
+        "actor_router",
+        include_bytes!("../fang_core/actor_router.fg"),
+        include_str!("../fang_core/actor_router.cert.json"),
+    ),
+    (
+        "semver_graph",
+        include_bytes!("../fang_core/semver_graph.fg"),
+        include_str!("../fang_core/semver_graph.cert.json"),
+    ),
+    (
+        "bfs_parent_kernel",
+        include_bytes!("../fang_core/bfs_parent_kernel.fg"),
+        include_str!("../fang_core/bfs_parent_kernel.cert.json"),
+    ),
+    (
+        "cache_policy",
+        include_bytes!("../fang_core/cache_policy.fg"),
+        include_str!("../fang_core/cache_policy.cert.json"),
+    ),
+];
+
+/// Verifies all embedded Fang kernel certificates against embedded source bytes
+/// without reading from the current working directory.
+pub fn verify_embedded_kernels() -> (bool, usize, i64) {
+    let mut all_valid = true;
+    let mut total_vcs = 0i64;
+    for (_name, fg_bytes, cert_raw) in EMBEDDED_KERNELS {
+        let Ok(parsed) = parse_json(cert_raw) else {
+            all_valid = false;
+            continue;
+        };
+        let verified = parsed.get("verified").and_then(|v| v.as_bool()).unwrap_or(false);
+        let failed = match parsed.get("failed_vcs") { Some(JsonValue::Int(n)) => *n, _ => -1 };
+        let unknown = match parsed.get("unknown_vcs") { Some(JsonValue::Int(n)) => *n, _ => -1 };
+        let proved = match parsed.get("proved_vcs") { Some(JsonValue::Int(n)) => *n, _ => 0 };
+        let recorded_sha = parsed
+            .get("files")
+            .and_then(|v| match v {
+                JsonValue::Array(arr) => arr.first(),
+                _ => None,
+            })
+            .and_then(|f| f.get("sha256"))
+            .and_then(|s| s.as_str());
+        let actual_sha = fang::cert::sha256_hex(fg_bytes);
+        if !verified || failed != 0 || unknown != 0 || proved <= 0 || recorded_sha != Some(actual_sha.as_str()) {
+            all_valid = false;
+        }
+        total_vcs += proved;
+    }
+    (all_valid, EMBEDDED_KERNELS.len(), total_vcs)
+}
+
 pub fn doctor(cfg: &ReConfig) -> JsonValue {
     let zword_ver = Command::new(&cfg.zword_cmd)
         .arg("--version")
@@ -357,20 +447,33 @@ pub fn doctor(cfg: &ReConfig) -> JsonValue {
         .ok()
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let wasm32_installed = Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", "wasm32-unknown-unknown"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_dir())
+        .unwrap_or(false);
     let mcp_exists = Path::new(&cfg.zword_mcp_cmd).is_file();
     let store_exists = cfg.store_dir.as_deref().map(|p| Path::new(p).is_dir()).unwrap_or(false);
     let state_exists = cfg.state_dir.as_deref().map(|p| Path::new(p).is_dir()).unwrap_or(false);
     let rea_exists = cfg.rea_entry.as_deref().map(|p| Path::new(p).is_file()).unwrap_or(false);
-    let cert_ok = fs::read_to_string("fang_core/blood_scheduler.cert.json")
-        .ok()
-        .and_then(|s| fang::cert::verify_certificate(&s).ok())
-        .and_then(|v| v.get("valid").and_then(|b| b.as_bool()))
-        .unwrap_or(false);
+
+    let (embedded_certs_valid, embedded_kernels, embedded_vcs) = verify_embedded_kernels();
+
+    let gcache = crate::workspace::global_cache_dir()
+        .display()
+        .to_string()
+        .replace('\\', "/");
 
     JsonValue::obj(vec![
-        ("ok", JsonValue::Bool(zword_ver.is_some() && rustc_ver.is_some())),
+        ("ok", JsonValue::Bool(zword_ver.is_some() && rustc_ver.is_some() && embedded_certs_valid)),
         ("fang_blood_version", JsonValue::Str(env!("CARGO_PKG_VERSION").into())),
-        ("fang_kernel_cert_valid", JsonValue::Bool(cert_ok)),
+        ("fang_kernel_cert_valid", JsonValue::Bool(embedded_certs_valid)),
+        ("embedded_kernels", JsonValue::Int(embedded_kernels as i64)),
+        ("embedded_vcs", JsonValue::Int(embedded_vcs)),
+        ("wasm32_target_installed", JsonValue::Bool(wasm32_installed)),
+        ("global_cache_dir", JsonValue::Str(gcache)),
         ("rustc", rustc_ver.map(JsonValue::Str).unwrap_or(JsonValue::Null)),
         ("zword", zword_ver.map(JsonValue::Str).unwrap_or(JsonValue::Null)),
         ("zword_mcp_found", JsonValue::Bool(mcp_exists)),

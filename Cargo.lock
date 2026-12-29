@@ -8,7 +8,7 @@ version = "2026.12.29+1223"
 
 [[package]]
 name = "fang-blood"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fang",
 ]

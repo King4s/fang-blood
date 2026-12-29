@@ -223,29 +223,72 @@ pub fn run_incremental_tests(file: &Path, cfg: &TestRunConfig) -> Result<(bool, 
         }
     }
 
-    let prop_results = run_prop_tests_with_config(&checked, cfg.cases, cfg.seed);
-    for pr in prop_results {
-        let cur_hash = hashes.get(&pr.name).copied().unwrap_or(0);
-        let (cached_hash, cached_passed) = test_cache.get(&pr.name).copied().unwrap_or((0, false));
-        if cfg.changed_only
-            && verified_kernel::test_can_skip(cached_hash, cur_hash, cached_passed, false)
-        {
+    let prop_fns: Vec<&Function> = checked
+        .program
+        .functions
+        .iter()
+        .filter(|f| f.attrs.prop_test)
+        .collect();
+    let total_props = prop_fns.len() as u64;
+    let cached_props = prop_fns
+        .iter()
+        .filter(|f| {
+            let cur_hash = hashes.get(&f.name).copied().unwrap_or(0);
+            let (cached_hash, cached_passed) =
+                test_cache.get(&f.name).copied().unwrap_or((0, false));
+            verified_kernel::test_can_skip(
+                cached_hash,
+                cur_hash,
+                cached_passed,
+                !cfg.changed_only,
+            )
+        })
+        .count() as u64;
+
+    let run_props = verified_kernel::cache_policy::should_run_prop_batch(
+        total_props,
+        cached_props,
+        cfg.changed_only,
+    );
+    let prop_batch_skipped = !run_props && total_props > 0;
+
+    if prop_batch_skipped {
+        for f in prop_fns {
+            let cur_hash = hashes.get(&f.name).copied().unwrap_or(0);
             tests_skipped += 1;
             items.push(JsonValue::obj(vec![
-                ("name", JsonValue::Str(pr.name.clone())),
+                ("name", JsonValue::Str(f.name.clone())),
                 ("kind", JsonValue::Str("prop_test".into())),
                 ("status", JsonValue::Str("skipped".into())),
                 ("hash", JsonValue::Str(format!("{:016x}", cur_hash))),
             ]));
-            continue;
         }
-        tests_run += 1;
-        test_cache.insert(pr.name.clone(), (cur_hash, pr.passed));
-        if !pr.passed {
-            all_ok = false;
-            failed_prop = true;
+    } else if run_props {
+        let prop_results = run_prop_tests_with_config(&checked, cfg.cases, cfg.seed);
+        for pr in prop_results {
+            let cur_hash = hashes.get(&pr.name).copied().unwrap_or(0);
+            let (cached_hash, cached_passed) =
+                test_cache.get(&pr.name).copied().unwrap_or((0, false));
+            if cfg.changed_only
+                && verified_kernel::test_can_skip(cached_hash, cur_hash, cached_passed, false)
+            {
+                tests_skipped += 1;
+                items.push(JsonValue::obj(vec![
+                    ("name", JsonValue::Str(pr.name.clone())),
+                    ("kind", JsonValue::Str("prop_test".into())),
+                    ("status", JsonValue::Str("skipped".into())),
+                    ("hash", JsonValue::Str(format!("{:016x}", cur_hash))),
+                ]));
+                continue;
+            }
+            tests_run += 1;
+            test_cache.insert(pr.name.clone(), (cur_hash, pr.passed));
+            if !pr.passed {
+                all_ok = false;
+                failed_prop = true;
+            }
+            items.push(pr.to_json());
         }
-        items.push(pr.to_json());
     }
 
     save_test_cache(&test_cache_path, &test_cache);
@@ -269,6 +312,7 @@ pub fn run_incremental_tests(file: &Path, cfg: &TestRunConfig) -> Result<(bool, 
         ("verify_cache_hits", JsonValue::Int(verify_cache_hits as i64)),
         ("tests_run", JsonValue::Int(tests_run as i64)),
         ("tests_skipped", JsonValue::Int(tests_skipped as i64)),
+        ("prop_batch_skipped", JsonValue::Bool(prop_batch_skipped)),
         ("seed", JsonValue::Str(format!("{}", cfg.seed))),
         ("replay_cmd", replay_cmd),
         ("results", JsonValue::Array(items)),

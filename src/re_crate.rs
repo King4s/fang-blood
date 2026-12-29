@@ -108,9 +108,9 @@ pub fn generate_verified_crate(
     let lib_path = src_dir.join("lib.rs");
     fs::write(&lib_path, &lib_rs).map_err(|e| e.to_string())?;
 
-    let cargo_toml = format!(
+    let cargo_toml =
         "[package]\nname = \"reconstructed_core\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n"
-    );
+            .to_string();
     fs::write(out_dir.join("Cargo.toml"), cargo_toml).map_err(|e| e.to_string())?;
     let ledger_path = out_dir.join("ledger.json");
     ledger.save(&ledger_path)?;

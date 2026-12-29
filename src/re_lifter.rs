@@ -284,6 +284,7 @@ fn extract_emulated_return(resp: &JsonValue) -> Option<i128> {
 /// Runs differential parity between Zword `emulate_function` and Fang `eval_call`
 /// over deterministic boundary-biased + seeded fuzz inputs, shrinking the first
 /// integer mismatch toward zero.
+#[allow(clippy::too_many_arguments)]
 pub fn run_differential_emulation(
     zword: &mut McpClientSession,
     binary_id: &str,

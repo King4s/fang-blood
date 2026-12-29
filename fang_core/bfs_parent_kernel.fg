@@ -1,0 +1,59 @@
+// Formally verified BFS parent-pointer trace reconstruction & edge budget kernel.
+
+pub const MAX_TRACE_LEN: u64 = 64;
+pub const MAX_MODEL_EDGES: u64 = 65536;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn trace_can_step(steps_taken: u64, max_steps: u64) -> bool
+    requires { max_steps <= MAX_TRACE_LEN }
+    ensures { result == (steps_taken < max_steps) }
+{
+    steps_taken < max_steps
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn trace_next_step(steps_taken: u64, max_steps: u64) -> u64
+    requires { max_steps <= MAX_TRACE_LEN && steps_taken < max_steps }
+    ensures { result == steps_taken + 1 && result <= max_steps }
+{
+    steps_taken + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn graph_edge_budget_ok(edges: u64, max_edges: u64) -> bool
+    requires { max_edges >= 1 && max_edges <= MAX_MODEL_EDGES }
+    ensures { result == (edges < max_edges) }
+{
+    edges < max_edges
+}
+
+#[test]
+fn test_bfs_parent_kernel() {
+    assert!(trace_can_step(0, 64));
+    assert!(!trace_can_step(64, 64));
+    assert_eq!(trace_next_step(0, 64), 1);
+    assert_eq!(trace_next_step(63, 64), 64);
+    assert!(graph_edge_budget_ok(0, 1024));
+    assert!(!graph_edge_budget_ok(1024, 1024));
+}
+
+#[prop_test]
+fn prop_trace_steps_bounded(step_raw: u64, max_raw: u64) {
+    let max_s: u64 = (max_raw % MAX_TRACE_LEN) + 1;
+    let cur: u64 = step_raw % max_s;
+    assert!(trace_can_step(cur, max_s));
+    let nxt: u64 = trace_next_step(cur, max_s);
+    assert!(nxt <= max_s && nxt == cur + 1);
+    let max_e: u64 = (max_raw % MAX_MODEL_EDGES) + 1;
+    let e: u64 = step_raw % max_e;
+    assert!(graph_edge_budget_ok(e, max_e));
+}

@@ -46,12 +46,14 @@ pub enum RaceOutcome<T> {
     Empty,
 }
 
+pub type RaceTask<T> = (String, Box<dyn FnOnce(CancelToken) -> T + Send>);
+
 /// Real structured-concurrency race: runs every task in `std::thread::scope`,
 /// returns the first finished result (or `TimedOut`), signals cooperative
 /// cancellation to every sibling token, and waits for all tasks to exit
 /// before returning.
 pub fn scoped_race<T: Send>(
-    tasks: Vec<(String, Box<dyn FnOnce(CancelToken) -> T + Send>)>,
+    tasks: Vec<RaceTask<T>>,
     timeout: Option<Duration>,
 ) -> RaceOutcome<T> {
     if tasks.is_empty() {
@@ -131,7 +133,7 @@ pub fn scoped_join<T: Send>(tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
 
 /// Demo CLI helper running a real parallel scoped race with cooperative cancellation.
 pub fn run_race_exec_demo(specs: &[(String, u64)], timeout_ms: Option<u64>) -> JsonValue {
-    let tasks: Vec<(String, Box<dyn FnOnce(CancelToken) -> u64 + Send>)> = specs
+    let tasks: Vec<RaceTask<u64>> = specs
         .iter()
         .map(|(name, sleep_ms)| {
             let dur_ms = *sleep_ms;

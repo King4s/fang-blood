@@ -6,10 +6,12 @@ use crate::actor_sim::run_actor_scenario_file;
 use crate::cert_bundle::{generate_cert_bundle, verify_cert_bundle};
 use crate::dep_graph::run_contract_diff;
 use crate::ledger::Ledger;
-use crate::re_bridge::ReConfig;
+use crate::mutation_gate::run_mutation_gate;
+use crate::re_bridge::{re_parity_pooled, ReConfig};
 use crate::re_crate::generate_verified_crate;
 use crate::re_session::PersistentRePool;
 use crate::repair_loop::repair_file;
+use crate::report_ui::generate_report;
 use crate::spec_synth::{synthesize_spec_from_zword, synthesize_spec_offline};
 
 fn tool_def(name: &str, desc: &str, props: Vec<(&str, JsonValue)>, req: &[&str]) -> JsonValue {
@@ -85,6 +87,32 @@ pub fn tools_list_v3() -> Vec<JsonValue> {
             vec![("dir", str_prop("Workspace root dir")), ("out_path", str_prop("Bundle output JSON path")), ("verify_path", str_prop("Verify existing bundle JSON path"))],
             &[],
         ),
+        tool_def(
+            "fb_re_parity",
+            "Verify parity between a binary function (via persistent Zword emulation) and lifted Fang .fg.",
+            vec![
+                ("binary", str_prop("Binary path")),
+                ("target", str_prop("Fn name or 0x addr")),
+                ("file", str_prop("Path to .fg")),
+                ("function", str_prop("Fang function name")),
+                ("cases", str_prop("Optional cases JSON path")),
+                ("emulate", bool_prop("Run Zword differential emulation")),
+                ("fuzz", JsonValue::obj(vec![("type", JsonValue::Str("integer".into())), ("description", JsonValue::Str("Fuzz case count".into()))])),
+            ],
+            &["binary", "target", "file", "function"],
+        ),
+        tool_def(
+            "fb_mutate",
+            "Run contract mutation testing and Trojan Source scan on a Fang .fg file.",
+            vec![("file", str_prop("Path to .fg file"))],
+            &["file"],
+        ),
+        tool_def(
+            "fb_report",
+            "Generate a self-contained HTML verification & workspace report.",
+            vec![("dir", str_prop("Workspace root dir")), ("out_path", str_prop("Optional output HTML path"))],
+            &[],
+        ),
     ]
 }
 
@@ -143,6 +171,25 @@ pub fn try_dispatch_v3(
             let dir = args.get("dir").and_then(|v| v.as_str()).unwrap_or(".");
             let out = args.get("out_path").and_then(|v| v.as_str()).ok_or("missing out_path or verify_path")?;
             Ok(generate_cert_bundle(Path::new(dir), Path::new(out))?.1)
+        })()),
+        "fb_re_parity" => Some((|| {
+            let bin = args.get("binary").and_then(|v| v.as_str()).ok_or("missing binary")?;
+            let target = args.get("target").and_then(|v| v.as_str()).ok_or("missing target")?;
+            let file = args.get("file").and_then(|v| v.as_str()).ok_or("missing file")?;
+            let fn_name = args.get("function").and_then(|v| v.as_str()).ok_or("missing function")?;
+            let cases = args.get("cases").and_then(|v| v.as_str()).map(Path::new);
+            let emulate = args.get("emulate").and_then(|v| v.as_bool()).unwrap_or(false);
+            let fuzz = match args.get("fuzz") { Some(JsonValue::Int(n)) if *n > 0 => *n as usize, _ => 0 };
+            Ok(re_parity_pooled(pool, re_cfg, Path::new(bin), target, Path::new(file), fn_name, cases, emulate, fuzz)?.1)
+        })()),
+        "fb_mutate" => Some((|| {
+            let file = args.get("file").and_then(|v| v.as_str()).ok_or("missing file")?;
+            Ok(run_mutation_gate(Path::new(file))?.1)
+        })()),
+        "fb_report" => Some((|| {
+            let dir = args.get("dir").and_then(|v| v.as_str()).unwrap_or(".");
+            let out = args.get("out_path").and_then(|v| v.as_str()).map(Path::new);
+            Ok(generate_report(Path::new(dir), out)?.1)
         })()),
         _ => None,
     }

@@ -1,20 +1,34 @@
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/blood_scheduler.rs"]
 pub mod raw;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/ir_lifter_kernel.rs"]
 pub mod ir_lifter;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/contract_oracle.rs"]
 pub mod contract_oracle;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/patch_planner.rs"]
 pub mod patch_planner;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/actor_router.rs"]
 pub mod actor_router;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
 #[path = "generated/semver_graph.rs"]
 pub mod semver_graph;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/bfs_parent_kernel.rs"]
+pub mod bfs_parent;
+
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/cache_policy.rs"]
+pub mod cache_policy;
 
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,

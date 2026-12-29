@@ -85,9 +85,33 @@ fn normalize_c_shifts(expr: &str) -> String {
     out
 }
 
+fn lift_expr_or_ternary(raw: &str, vars: &[String]) -> Option<String> {
+    let cleaned = normalize_c_shifts(&clean_c_cast(raw));
+    if let Some((cond_raw, rest)) = cleaned.split_once('?') {
+        // Only handle simple non-nested top-level ternary `cond ? a : b`.
+        if rest.contains('?') {
+            return None;
+        }
+        let (then_raw, else_raw) = rest.split_once(':')?;
+        let cond = cond_raw.trim();
+        let t_expr = then_raw.trim();
+        let e_expr = else_raw.trim();
+        if !is_safe_expr(cond, vars) || !is_safe_expr(t_expr, vars) || !is_safe_expr(e_expr, vars) {
+            return None;
+        }
+        return Some(format!("(if {} {{ {} }} else {{ {} }})", cond, t_expr, e_expr));
+    }
+    if is_safe_expr(&cleaned, vars) {
+        Some(cleaned)
+    } else {
+        None
+    }
+}
+
 /// Multi-statement pure C -> Fang lifter backed by the verified `ir_lifter_kernel`.
-/// Supports local declarations (`int64_t t = expr;`), reassignments, `if (c) return a; else return b;`,
-/// bitwise/shift expressions, and final `return expr;`.
+/// Supports local declarations (`int64_t t = expr;`), compound assignments
+/// (`+=`, `-=`, `^=`, `&=`, `|=`), ternaries (`cond ? a : b`),
+/// `if (c) return a; else return b;`, bitwise/shift expressions, and final `return expr;`.
 pub fn try_lift_multi_stmt_body(pseudo: &str, params: &[(String, String)]) -> Option<String> {
     let body = pseudo
         .split_once('{')
@@ -103,13 +127,17 @@ pub fn try_lift_multi_stmt_body(pseudo: &str, params: &[(String, String)]) -> Op
     }
 
     let mut vars: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
+    let mut var_types: Vec<(String, &'static str)> = params
+        .iter()
+        .map(|(n, t)| (n.clone(), if t == "u64" { "u64" } else { "i64" }))
+        .collect();
     let mut out_lines: Vec<String> = Vec::new();
     let mut saw_return = false;
 
     let mut i = 0usize;
     while i < raw_lines.len() {
         let line = raw_lines[i];
-        // Pattern: `if (cond) { return e1; } else { return e2; }` split over lines
+        // Pattern: `if (cond) return e1;` + `else return e2;`
         if let Some(rest) = line.strip_prefix("if (") {
             if let Some((cond_raw, after)) = rest.split_once(')') {
                 let cond = normalize_c_shifts(&clean_c_cast(cond_raw));
@@ -118,19 +146,13 @@ pub fn try_lift_multi_stmt_body(pseudo: &str, params: &[(String, String)]) -> Op
                 }
                 let after = after.trim();
                 if let Some(e1_raw) = after.strip_prefix("return ") {
-                    let e1 = normalize_c_shifts(&clean_c_cast(e1_raw));
-                    if !is_safe_expr(&e1, &vars) {
-                        return None;
-                    }
+                    let e1 = lift_expr_or_ternary(e1_raw, &vars)?;
                     if i + 1 < raw_lines.len() {
                         if let Some(e2_raw) = raw_lines[i + 1]
                             .strip_prefix("else return ")
                             .or_else(|| raw_lines[i + 1].strip_prefix("return "))
                         {
-                            let e2 = normalize_c_shifts(&clean_c_cast(e2_raw));
-                            if !is_safe_expr(&e2, &vars) {
-                                return None;
-                            }
+                            let e2 = lift_expr_or_ternary(e2_raw, &vars)?;
                             out_lines.push(format!("if {} {{ {} }} else {{ {} }}", cond, e1, e2));
                             saw_return = true;
                             i += 2;
@@ -155,25 +177,44 @@ pub fn try_lift_multi_stmt_body(pseudo: &str, params: &[(String, String)]) -> Op
             if vname.is_empty() || !vname.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 return None;
             }
-            let rhs = normalize_c_shifts(&clean_c_cast(rhs_raw));
-            if !is_safe_expr(&rhs, &vars) {
-                return None;
-            }
+            let rhs = lift_expr_or_ternary(rhs_raw, &vars)?;
             let ty = if line.starts_with("uint") { "u64" } else { "i64" };
             out_lines.push(format!("let {}: {} = {};", vname, ty, rhs));
             if !vars.iter().any(|v| v == vname) {
                 vars.push(vname.to_string());
+                var_types.push((vname.to_string(), ty));
             }
+            i += 1;
+            continue;
+        }
+
+        // Compound assignment: `x += expr;`, `-=`, `^=`, `&=`, `|=`
+        let mut matched_compound = false;
+        for (op, bin) in [("+=", "+"), ("-=", "-"), ("^=", "^"), ("&=", "&"), ("|=", "|")] {
+            if let Some((lhs_raw, rhs_raw)) = line.split_once(op) {
+                let vname = lhs_raw.trim();
+                if vars.iter().any(|v| v == vname) {
+                    let rhs = lift_expr_or_ternary(rhs_raw, &vars)?;
+                    let ty = var_types
+                        .iter()
+                        .find(|(n, _)| n == vname)
+                        .map(|(_, t)| *t)
+                        .unwrap_or("i64");
+                    out_lines.push(format!("let {}: {} = {} {} ({});", vname, ty, vname, bin, rhs));
+                    matched_compound = true;
+                    break;
+                }
+                return None;
+            }
+        }
+        if matched_compound {
             i += 1;
             continue;
         }
 
         // Final return statement
         if let Some(expr_raw) = line.strip_prefix("return ") {
-            let expr = normalize_c_shifts(&clean_c_cast(expr_raw));
-            if !is_safe_expr(&expr, &vars) {
-                return None;
-            }
+            let expr = lift_expr_or_ternary(expr_raw, &vars)?;
             out_lines.push(expr);
             saw_return = true;
             i += 1;

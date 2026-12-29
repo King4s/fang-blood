@@ -4,7 +4,7 @@ use std::path::Path;
 use fang::interp::{eval_call, Value};
 use fang::json::JsonValue;
 
-use crate::verified_kernel;
+use crate::verified_kernel::{self, bfs_parent};
 
 #[derive(Debug, Clone)]
 pub struct ModelCheckConfig {
@@ -17,6 +17,8 @@ pub struct ModelCheckConfig {
     pub check_deadlocks: bool,
     pub terminal_fn: Option<String>,
     pub eventually_fn: Option<String>,
+    pub action_names: Vec<String>,
+    pub emit_mermaid: bool,
 }
 
 impl ModelCheckConfig {
@@ -38,6 +40,8 @@ impl ModelCheckConfig {
             check_deadlocks: false,
             terminal_fn: None,
             eventually_fn: None,
+            action_names: Vec::new(),
+            emit_mermaid: false,
         }
     }
 }
@@ -89,24 +93,98 @@ fn value_as_bool(val: &Value, ctx: &str) -> Result<bool, String> {
     }
 }
 
-fn trace_to_json(trace: &[Transition]) -> JsonValue {
+fn action_label(action: i128, actions: &[i128], names: &[String]) -> Option<String> {
+    if names.is_empty() {
+        return None;
+    }
+    actions
+        .iter()
+        .position(|a| *a == action)
+        .and_then(|idx| names.get(idx))
+        .cloned()
+}
+
+fn reconstruct_trace(
+    target: &str,
+    init_key: &str,
+    parent: &BTreeMap<String, (String, i128)>,
+    max_depth: u64,
+) -> Vec<Transition> {
+    let mut rev = Vec::new();
+    let mut cur = target.to_string();
+    let mut steps: u64 = 0;
+    let cap = max_depth.min(bfs_parent::MAX_TRACE_LEN);
+    while cur != init_key && bfs_parent::trace_can_step(steps, cap) {
+        let Some((prev, action)) = parent.get(&cur) else {
+            break;
+        };
+        rev.push(Transition {
+            state: prev.clone(),
+            action: *action,
+            next_state: cur.clone(),
+        });
+        cur = prev.clone();
+        steps = bfs_parent::trace_next_step(steps, cap);
+    }
+    rev.reverse();
+    rev
+}
+
+fn trace_to_json(trace: &[Transition], actions: &[i128], names: &[String]) -> JsonValue {
     JsonValue::Array(
         trace
             .iter()
             .map(|t| {
-                JsonValue::obj(vec![
+                let mut fields = vec![
                     ("state", JsonValue::Str(t.state.clone())),
                     ("action", JsonValue::Str(t.action.to_string())),
                     ("next_state", JsonValue::Str(t.next_state.clone())),
-                ])
+                ];
+                if let Some(lbl) = action_label(t.action, actions, names) {
+                    fields.push(("action_label", JsonValue::Str(lbl)));
+                }
+                JsonValue::obj(fields)
             })
             .collect(),
     )
 }
 
+fn render_mermaid_graph(
+    init_key: &str,
+    edges: &[(String, i128, String)],
+    actions: &[i128],
+    names: &[String],
+) -> String {
+    let mut ids: BTreeMap<String, String> = BTreeMap::new();
+    let mut next_id = |key: &str| -> String {
+        if let Some(existing) = ids.get(key) {
+            return existing.clone();
+        }
+        let id = format!("S{}", ids.len());
+        ids.insert(key.to_string(), id.clone());
+        id
+    };
+    let init_id = next_id(init_key);
+    let mut lines = vec![
+        "stateDiagram-v2".to_string(),
+        format!("    [*] --> {}", init_id),
+    ];
+    for (src, act, dst) in edges.iter().take(256) {
+        let s_id = next_id(src);
+        let d_id = next_id(dst);
+        let lbl = action_label(*act, actions, names).unwrap_or_else(|| act.to_string());
+        lines.push(format!("    {} --> {} : {}", s_id, d_id, lbl.replace(':', "_")));
+    }
+    for (raw, id) in &ids {
+        let clean = raw.replace('"', "'");
+        lines.push(format!("    {} : {}", id, clean));
+    }
+    lines.join("\n")
+}
+
 /// Blood `pkg/verify`-style bounded BFS finite-state model checker supporting
-/// arbitrary `Int`/`Struct`/`Enum`/`Array` Fang states, deadlock detection, and
-/// `eventually` liveness checking via reverse BFS.
+/// arbitrary `Int`/`Struct`/`Enum`/`Array` Fang states, parent-pointer trace
+/// reconstruction, deadlock detection, and `eventually` liveness checking via reverse BFS.
 pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, JsonValue), String> {
     if cfg.actions.is_empty() {
         return Err("model-check requires at least one action".into());
@@ -128,10 +206,12 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
 
     let mut visited: BTreeSet<String> = BTreeSet::new();
     let mut state_vals: BTreeMap<String, Value> = BTreeMap::new();
-    let mut state_traces: BTreeMap<String, Vec<Transition>> = BTreeMap::new();
+    let mut parent: BTreeMap<String, (String, i128)> = BTreeMap::new();
     let mut reverse_edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut queue: VecDeque<(Value, String, u64, Vec<Transition>)> = VecDeque::new();
+    let mut mermaid_edges: Vec<(String, i128, String)> = Vec::new();
+    let mut queue: VecDeque<(Value, String, u64)> = VecDeque::new();
     let mut visited_count: u64 = 0;
+    let mut transitions_explored: u64 = 0;
     let mut max_depth_reached: u64 = 0;
     let mut budget_hit = false;
 
@@ -140,29 +220,38 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
     }
     visited.insert(init_key.clone());
     state_vals.insert(init_key.clone(), init_val.clone());
-    state_traces.insert(init_key.clone(), Vec::new());
     visited_count = verified_kernel::mc_record_visit(visited_count, max_states);
-    queue.push_back((init_val, init_key, 0, Vec::new()));
+    queue.push_back((init_val, init_key.clone(), 0));
 
-    while let Some((state, state_key, depth, trace)) = queue.pop_front() {
+    let maybe_add_mermaid = |fields: &mut Vec<(&str, JsonValue)>, edges: &[(String, i128, String)]| {
+        if cfg.emit_mermaid {
+            fields.push((
+                "mermaid",
+                JsonValue::Str(render_mermaid_graph(&init_key, edges, &cfg.actions, &cfg.action_names)),
+            ));
+        }
+    };
+
+    while let Some((state, state_key, depth)) = queue.pop_front() {
         if depth > max_depth_reached {
             max_depth_reached = depth;
         }
         let inv_val = eval_call(&checked, &cfg.invariant_fn, vec![state.clone()])
             .map_err(|e| format!("invariant '{}' failed at {}: {}", cfg.invariant_fn, state_key, e))?;
         if !value_as_bool(&inv_val, &cfg.invariant_fn)? {
-            return Ok((
-                false,
-                JsonValue::obj(vec![
-                    ("ok", JsonValue::Bool(false)),
-                    ("status", JsonValue::Str("invariant_violated".into())),
-                    ("violated_state", JsonValue::Str(state_key)),
-                    ("states_explored", JsonValue::Int(visited_count as i64)),
-                    ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
-                    ("exhausted", JsonValue::Bool(false)),
-                    ("trace", trace_to_json(&trace)),
-                ]),
-            ));
+            let trace = reconstruct_trace(&state_key, &init_key, &parent, max_depth);
+            let mut fields = vec![
+                ("ok", JsonValue::Bool(false)),
+                ("status", JsonValue::Str("invariant_violated".into())),
+                ("violated_state", JsonValue::Str(state_key)),
+                ("states_explored", JsonValue::Int(visited_count as i64)),
+                ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
+                ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
+                ("exhausted", JsonValue::Bool(false)),
+                ("trace", trace_to_json(&trace, &cfg.actions, &cfg.action_names)),
+            ];
+            maybe_add_mermaid(&mut fields, &mermaid_edges);
+            return Ok((false, JsonValue::obj(fields)));
         }
 
         if depth >= max_depth {
@@ -172,6 +261,10 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
         let mut made_progress = false;
 
         for &action in &cfg.actions {
+            if !bfs_parent::graph_edge_budget_ok(transitions_explored, bfs_parent::MAX_MODEL_EDGES) {
+                budget_hit = true;
+                break;
+            }
             let next_val = eval_call(
                 &checked,
                 &cfg.step_fn,
@@ -183,6 +276,7 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
                     cfg.step_fn, state_key, action, e
                 )
             })?;
+            transitions_explored += 1;
             let next_key = canonical_value_key(&next_val);
             if next_key != state_key {
                 made_progress = true;
@@ -191,6 +285,9 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
                 .entry(next_key.clone())
                 .or_default()
                 .push(state_key.clone());
+            if cfg.emit_mermaid && mermaid_edges.len() < 256 {
+                mermaid_edges.push((state_key.clone(), action, next_key.clone()));
+            }
 
             if visited.contains(&next_key) {
                 continue;
@@ -201,15 +298,9 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
             }
             visited.insert(next_key.clone());
             state_vals.insert(next_key.clone(), next_val.clone());
-            let mut next_trace = trace.clone();
-            next_trace.push(Transition {
-                state: state_key.clone(),
-                action,
-                next_state: next_key.clone(),
-            });
-            state_traces.insert(next_key.clone(), next_trace.clone());
+            parent.insert(next_key.clone(), (state_key.clone(), action));
             visited_count = verified_kernel::mc_record_visit(visited_count, max_states);
-            queue.push_back((next_val, next_key, next_depth, next_trace));
+            queue.push_back((next_val, next_key, next_depth));
         }
 
         if cfg.check_deadlocks && !made_progress {
@@ -221,18 +312,19 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
                 None => false,
             };
             if !is_terminal {
-                return Ok((
-                    false,
-                    JsonValue::obj(vec![
-                        ("ok", JsonValue::Bool(false)),
-                        ("status", JsonValue::Str("deadlock".into())),
-                        ("deadlocked_state", JsonValue::Str(state_key)),
-                        ("states_explored", JsonValue::Int(visited_count as i64)),
-                        ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
-                        ("exhausted", JsonValue::Bool(false)),
-                        ("trace", trace_to_json(&trace)),
-                    ]),
-                ));
+                let trace = reconstruct_trace(&state_key, &init_key, &parent, max_depth);
+                let mut fields = vec![
+                    ("ok", JsonValue::Bool(false)),
+                    ("status", JsonValue::Str("deadlock".into())),
+                    ("deadlocked_state", JsonValue::Str(state_key)),
+                    ("states_explored", JsonValue::Int(visited_count as i64)),
+                    ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
+                    ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
+                    ("exhausted", JsonValue::Bool(false)),
+                    ("trace", trace_to_json(&trace, &cfg.actions, &cfg.action_names)),
+                ];
+                maybe_add_mermaid(&mut fields, &mermaid_edges);
+                return Ok((false, JsonValue::obj(fields)));
             }
         }
 
@@ -263,35 +355,35 @@ pub fn run_model_check(file: &Path, cfg: &ModelCheckConfig) -> Result<(bool, Jso
         }
         for k in &visited {
             if !can_reach_goal.contains(k) {
-                let tr = state_traces.get(k).cloned().unwrap_or_default();
-                return Ok((
-                    false,
-                    JsonValue::obj(vec![
-                        ("ok", JsonValue::Bool(false)),
-                        ("status", JsonValue::Str("liveness_violated".into())),
-                        ("trapped_state", JsonValue::Str(k.clone())),
-                        ("states_explored", JsonValue::Int(visited_count as i64)),
-                        ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
-                        ("exhausted", JsonValue::Bool(!budget_hit)),
-                        ("trace", trace_to_json(&tr)),
-                    ]),
-                ));
+                let tr = reconstruct_trace(k, &init_key, &parent, max_depth);
+                let mut fields = vec![
+                    ("ok", JsonValue::Bool(false)),
+                    ("status", JsonValue::Str("liveness_violated".into())),
+                    ("trapped_state", JsonValue::Str(k.clone())),
+                    ("states_explored", JsonValue::Int(visited_count as i64)),
+                    ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
+                    ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
+                    ("exhausted", JsonValue::Bool(!budget_hit)),
+                    ("trace", trace_to_json(&tr, &cfg.actions, &cfg.action_names)),
+                ];
+                maybe_add_mermaid(&mut fields, &mermaid_edges);
+                return Ok((false, JsonValue::obj(fields)));
             }
         }
     }
 
-    Ok((
-        true,
-        JsonValue::obj(vec![
-            ("ok", JsonValue::Bool(true)),
-            (
-                "status",
-                JsonValue::Str(if budget_hit { "budget_reached" } else { "verified" }.into()),
-            ),
-            ("states_explored", JsonValue::Int(visited_count as i64)),
-            ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
-            ("exhausted", JsonValue::Bool(!budget_hit)),
-            ("trace", JsonValue::Array(Vec::new())),
-        ]),
-    ))
+    let mut fields = vec![
+        ("ok", JsonValue::Bool(true)),
+        (
+            "status",
+            JsonValue::Str(if budget_hit { "budget_reached" } else { "verified" }.into()),
+        ),
+        ("states_explored", JsonValue::Int(visited_count as i64)),
+        ("transitions_explored", JsonValue::Int(transitions_explored as i64)),
+        ("max_depth_reached", JsonValue::Int(max_depth_reached as i64)),
+        ("exhausted", JsonValue::Bool(!budget_hit)),
+        ("trace", JsonValue::Array(Vec::new())),
+    ];
+    maybe_add_mermaid(&mut fields, &mermaid_edges);
+    Ok((true, JsonValue::obj(fields)))
 }

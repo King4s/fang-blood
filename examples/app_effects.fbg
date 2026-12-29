@@ -18,10 +18,12 @@ pub fn clamp_limit(raw: i64) -> i64
 
 service Users {
     fn get_name() -> String
+    fn greet(name: String) -> String
 }
 
 layer Users.Live: Users {
     fn get_name() -> String { "Ada" }
+    fn greet(name: String) -> String { "Hello, {arg0}!" }
 }
 
 provide_test "full_blood_effects_with_layer" {
@@ -30,12 +32,21 @@ provide_test "full_blood_effects_with_layer" {
         assert fs.read("page_size.txt") == "50"
         kv.put("owner", "Ada")
         assert kv.get("owner") == "Ada"
+        table.insert("scores", "val", "150")
+        table.insert("scores", "val", "40")
+        assert table.query_gt_count("scores", "val", 100) == 1
         http.route("GET", "/users/42", 200, "Ada")
         assert http.get("/users/42") == "Ada"
         clock.advance(15)
         assert clock.now() == 15
+        let roll = tape.pick(50)
+        assert roll < 51
         assert race(primary: 40, replica: 10) == "replica"
-        assert call clamp_limit(999) == 256
+        let clamped = call clamp_limit(999)
+        assert clamped == 256
+        assert clamped > 100
+        assert clamped != 0
         assert service Users.get_name() == "Ada"
+        assert service Users.greet("Ada") == "Hello, Ada!"
     }
 }

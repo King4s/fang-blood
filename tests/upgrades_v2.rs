@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fang::json::JsonValue;
 use fang_blood::batteries::{LoopbackHttp, MemKv, TapeRng};
-use fang_blood::concurrency::{scoped_join, scoped_race, CancelToken, RaceOutcome};
+use fang_blood::concurrency::{scoped_join, scoped_race, RaceOutcome, RaceTask};
 use fang_blood::derive_gen::generate_derives_file;
 use fang_blood::effects_sandbox::run_scenario_file;
 use fang_blood::fbg_lang::run_fbg_file;
@@ -53,7 +53,7 @@ fn upgrade_2_derive_generates_compilable_safe_rust() {
 
 #[test]
 fn upgrade_3_real_scoped_race_and_join() {
-    let tasks: Vec<(String, Box<dyn FnOnce(CancelToken) -> &'static str + Send>)> = vec![
+    let tasks: Vec<RaceTask<&'static str>> = vec![
         ("slow".into(), Box::new(|tok| {
             for _ in 0..40 {
                 if tok.is_cancelled() { return "cancelled"; }
@@ -95,6 +95,8 @@ fn upgrade_4_struct_model_check_deadlock_and_liveness() {
         check_deadlocks: true,
         terminal_fn: None,
         eventually_fn: Some("door_eventually_unlocked".into()),
+        action_names: Vec::new(),
+        emit_mermaid: false,
     };
     let (ok, rep) = run_model_check(Path::new("examples/struct_protocol.fg"), &cfg).unwrap();
     assert!(ok, "struct model-check: {}", rep.to_json());
@@ -120,6 +122,8 @@ fn upgrade_4_struct_model_check_deadlock_and_liveness() {
         check_deadlocks: true,
         terminal_fn: None,
         eventually_fn: None,
+        action_names: Vec::new(),
+        emit_mermaid: false,
     };
     let (ok_dl, rep_dl) = run_model_check(&fg, &dl_cfg).unwrap();
     assert!(!ok_dl);

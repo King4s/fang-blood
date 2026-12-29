@@ -46,7 +46,7 @@ pub fn tools_list() -> JsonValue {
     let mut items = vec![
         tool_def("fb_check", "Verify a Fang (.fg) file with optional proof cache.", vec![("file", str_prop("Path to .fg")), ("cache", bool_prop("Use cache"))], &["file"]),
         tool_def("fb_test_changed", "Run incremental Fang tests skipping unchanged passing tests.", vec![("file", str_prop("Path to .fg")), ("changed", bool_prop("Skip unchanged")), ("seed", str_prop("Replay seed")), ("cases", int_prop("Prop cases"))], &["file"]),
-        tool_def("fb_model_check", "Bounded BFS model checker over Int/Struct/Enum/Array Fang states with deadlock & eventually checks.", vec![("file", str_prop("Path to .fg")), ("init_fn", str_prop("Init fn")), ("step_fn", str_prop("Step fn")), ("invariant_fn", str_prop("Invariant fn")), ("actions", str_prop("CSV integer actions")), ("check_deadlocks", bool_prop("Detect stuck states")), ("eventually_fn", str_prop("Optional liveness goal predicate")), ("max_states", int_prop("Budget <= 100000")), ("max_depth", int_prop("Depth <= 64"))], &["file", "init_fn", "step_fn", "invariant_fn", "actions"]),
+        tool_def("fb_model_check", "Bounded BFS model checker over Int/Struct/Enum/Array Fang states with deadlock, eventually & Mermaid graph output.", vec![("file", str_prop("Path to .fg")), ("init_fn", str_prop("Init fn")), ("step_fn", str_prop("Step fn")), ("invariant_fn", str_prop("Invariant fn")), ("actions", str_prop("CSV integer actions")), ("action_names", str_prop("Optional CSV labels for actions")), ("emit_mermaid", bool_prop("Emit stateDiagram-v2 Mermaid graph")), ("check_deadlocks", bool_prop("Detect stuck states")), ("eventually_fn", str_prop("Optional liveness goal predicate")), ("max_states", int_prop("Budget <= 100000")), ("max_depth", int_prop("Depth <= 64"))], &["file", "init_fn", "step_fn", "invariant_fn", "actions"]),
         tool_def("fb_provide_sim", "Run deterministic MemFs/MemKv/LoopbackHttp/TapeRng/race/timeout scenario.", vec![("scenario", str_prop("Scenario JSON path")), ("fg", str_prop("Optional .fg file"))], &["scenario"]),
         tool_def("fb_fbg_run", "Verify and execute a .fbg file with in-language service/layer/provide_test blocks.", vec![("file", str_prop("Path to .fbg"))], &["file"]),
         tool_def("fb_derive", "Generate zero-dep safe Rust from //@derive(Json,Cli,HttpApi,KvRow) structs.", vec![("file", str_prop("Path to .fg")), ("out_dir", str_prop("Output dir"))], &["file", "out_dir"]),
@@ -95,6 +95,12 @@ fn dispatch_tool(pool: &mut PersistentRePool, name: &str, args: &JsonValue) -> R
             let max_depth = match args.get("max_depth") { Some(JsonValue::Int(n)) if *n >= 0 => *n as u64, _ => 16 };
             let check_deadlocks = args.get("check_deadlocks").and_then(|v| v.as_bool()).unwrap_or(false);
             let eventually_fn = args.get("eventually_fn").and_then(|v| v.as_str()).map(String::from);
+            let action_names: Vec<String> = args
+                .get("action_names")
+                .and_then(|v| v.as_str())
+                .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                .unwrap_or_default();
+            let emit_mermaid = args.get("emit_mermaid").and_then(|v| v.as_bool()).unwrap_or(false);
             Ok(run_model_check(
                 Path::new(file),
                 &ModelCheckConfig {
@@ -107,6 +113,8 @@ fn dispatch_tool(pool: &mut PersistentRePool, name: &str, args: &JsonValue) -> R
                     check_deadlocks,
                     terminal_fn: None,
                     eventually_fn,
+                    action_names,
+                    emit_mermaid,
                 },
             )?.1)
         }

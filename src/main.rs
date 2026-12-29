@@ -36,7 +36,7 @@ fn print_usage() {
         Commands:\n\
           check <file.fg> [--cache]\n\
           test <file.fg> [--changed] [--seed <u64>|--replay <u64>] [--cases <n>]\n\
-          model-check <file.fg> --init <fn> --step <fn> --invariant <fn> --actions <csv> [--check-deadlocks] [--eventually <fn>] [--terminal <fn>]\n\
+          model-check <file.fg> --init <fn> --step <fn> --invariant <fn> --actions <csv> [--action-names <csv>] [--emit-graph] [--check-deadlocks] [--eventually <fn>] [--terminal <fn>]\n\
           sim <scenario.json> [--fg <file.fg>]\n\
           fbg run <file.fbg>\n\
           derive <file.fg> -o <dir>\n\
@@ -126,6 +126,10 @@ fn run() -> Result<bool, String> {
                     check_deadlocks: has_flag(rest, "--check-deadlocks"),
                     terminal_fn: flag_val(rest, "--terminal"),
                     eventually_fn: flag_val(rest, "--eventually"),
+                    action_names: flag_val(rest, "--action-names")
+                        .map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                        .unwrap_or_default(),
+                    emit_mermaid: has_flag(rest, "--emit-graph"),
                 },
             )?;
             println!("{}", json.to_json());

@@ -8,7 +8,9 @@ use std::time::Duration;
 use fang::cert::sha256_hex;
 use fang::json::JsonValue;
 
+use crate::concurrency::scoped_join;
 use crate::incremental::{run_incremental_tests, TestRunConfig};
+use crate::verified_kernel::cache_policy;
 
 /// Resolves the Blood-style global out-of-tree cache directory.
 pub fn global_cache_dir() -> PathBuf {
@@ -121,6 +123,112 @@ fn file_cache_key(path: &Path) -> String {
     sha256_hex(norm.as_bytes())[..16].to_string()
 }
 
+struct FileRunOutcome {
+    idx: usize,
+    ok: bool,
+    vcs: i64,
+    tests_run: i64,
+    tests_skipped: i64,
+    cache_hits: i64,
+    report: JsonValue,
+}
+
+fn process_workspace_file(
+    idx: usize,
+    file: &Path,
+    gcache: &Path,
+    run_tests: bool,
+    changed_only: bool,
+    seed: u64,
+    cases: usize,
+) -> FileRunOutcome {
+    let fcache = gcache.join("modules").join(file_cache_key(file));
+    let display = file.display().to_string().replace('\\', "/");
+    if run_tests {
+        let mut cfg = TestRunConfig::for_file(file);
+        cfg.changed_only = changed_only;
+        cfg.seed = seed;
+        cfg.cases = cases;
+        cfg.cache_dir = fcache;
+        match run_incremental_tests(file, &cfg) {
+            Ok((ok, rep)) => {
+                let vcs = match rep.get("total_vcs") { Some(JsonValue::Int(n)) => *n, _ => 0 };
+                let tr = match rep.get("tests_run") { Some(JsonValue::Int(n)) => *n, _ => 0 };
+                let ts = match rep.get("tests_skipped") { Some(JsonValue::Int(n)) => *n, _ => 0 };
+                let hits = match rep.get("verify_cache_hits") { Some(JsonValue::Int(n)) => *n, _ => 0 };
+                FileRunOutcome {
+                    idx,
+                    ok,
+                    vcs,
+                    tests_run: tr,
+                    tests_skipped: ts,
+                    cache_hits: hits,
+                    report: JsonValue::obj(vec![
+                        ("file", JsonValue::Str(display)),
+                        ("ok", JsonValue::Bool(ok)),
+                        ("report", rep),
+                    ]),
+                }
+            }
+            Err(e) => FileRunOutcome {
+                idx,
+                ok: false,
+                vcs: 0,
+                tests_run: 0,
+                tests_skipped: 0,
+                cache_hits: 0,
+                report: JsonValue::obj(vec![
+                    ("file", JsonValue::Str(display)),
+                    ("ok", JsonValue::Bool(false)),
+                    ("error", JsonValue::Str(e)),
+                ]),
+            },
+        }
+    } else {
+        match fang::check_file(file) {
+            Ok((_f, checked)) => {
+                let vcache = fcache.join("verify.cache");
+                let (vrep, hits) = fang::cache::verify_program_cached(
+                    &checked,
+                    fang::prover::SolverMode::Builtin,
+                    &vcache,
+                );
+                let ok = vrep.is_ok();
+                FileRunOutcome {
+                    idx,
+                    ok,
+                    vcs: vrep.total_vcs as i64,
+                    tests_run: 0,
+                    tests_skipped: 0,
+                    cache_hits: hits as i64,
+                    report: JsonValue::obj(vec![
+                        ("file", JsonValue::Str(display)),
+                        ("ok", JsonValue::Bool(ok)),
+                        ("proved_vcs", JsonValue::Int(vrep.proved as i64)),
+                        ("verify_cache_hits", JsonValue::Int(hits as i64)),
+                    ]),
+                }
+            }
+            Err((_, diags)) => {
+                let msg = diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ");
+                FileRunOutcome {
+                    idx,
+                    ok: false,
+                    vcs: 0,
+                    tests_run: 0,
+                    tests_skipped: 0,
+                    cache_hits: 0,
+                    report: JsonValue::obj(vec![
+                        ("file", JsonValue::Str(display)),
+                        ("ok", JsonValue::Bool(false)),
+                        ("error", JsonValue::Str(msg)),
+                    ]),
+                }
+            }
+        }
+    }
+}
+
 pub fn run_workspace(
     root: &Path,
     run_tests: bool,
@@ -133,74 +241,67 @@ pub fn run_workspace(
     let gcache = global_cache_dir();
     let _ = fs::create_dir_all(&gcache);
 
+    let raw_cpus = thread::available_parallelism()
+        .map(|n| n.get() as u64)
+        .unwrap_or(1)
+        .clamp(1, cache_policy::MAX_PARALLEL_WORKERS);
+    let workers = cache_policy::parallel_worker_count(files.len() as u64, raw_cpus) as usize;
+
+    let mut outcomes: Vec<FileRunOutcome> = if workers <= 1 {
+        files
+            .iter()
+            .enumerate()
+            .map(|(idx, file)| {
+                process_workspace_file(idx, file, &gcache, run_tests, changed_only, seed, cases)
+            })
+            .collect()
+    } else {
+        let mut buckets: Vec<Vec<(usize, PathBuf)>> = (0..workers).map(|_| Vec::new()).collect();
+        for (idx, f) in files.iter().enumerate() {
+            buckets[idx % workers].push((idx, f.clone()));
+        }
+        let jobs: Vec<Box<dyn FnOnce() -> Vec<FileRunOutcome> + Send>> = buckets
+            .into_iter()
+            .filter(|b| !b.is_empty())
+            .map(|bucket| {
+                let gc = gcache.clone();
+                let f: Box<dyn FnOnce() -> Vec<FileRunOutcome> + Send> = Box::new(move || {
+                    bucket
+                        .into_iter()
+                        .map(|(idx, file)| {
+                            process_workspace_file(
+                                idx,
+                                &file,
+                                &gc,
+                                run_tests,
+                                changed_only,
+                                seed,
+                                cases,
+                            )
+                        })
+                        .collect()
+                });
+                f
+            })
+            .collect();
+        scoped_join(jobs).into_iter().flatten().collect()
+    };
+    outcomes.sort_by_key(|o| o.idx);
+
     let mut all_ok = true;
     let mut total_vcs = 0i64;
     let mut total_tests_run = 0i64;
     let mut total_tests_skipped = 0i64;
     let mut total_cache_hits = 0i64;
-    let mut file_reports = Vec::new();
+    let mut file_reports = Vec::with_capacity(outcomes.len());
 
-    for file in &files {
-        let fcache = gcache.join("modules").join(file_cache_key(file));
-        if run_tests {
-            let mut cfg = TestRunConfig::for_file(file);
-            cfg.changed_only = changed_only;
-            cfg.seed = seed;
-            cfg.cases = cases;
-            cfg.cache_dir = fcache;
-            match run_incremental_tests(file, &cfg) {
-                Ok((ok, rep)) => {
-                    all_ok &= ok;
-                    total_vcs += match rep.get("total_vcs") { Some(JsonValue::Int(n)) => *n, _ => 0 };
-                    total_tests_run += match rep.get("tests_run") { Some(JsonValue::Int(n)) => *n, _ => 0 };
-                    total_tests_skipped += match rep.get("tests_skipped") { Some(JsonValue::Int(n)) => *n, _ => 0 };
-                    total_cache_hits += match rep.get("verify_cache_hits") { Some(JsonValue::Int(n)) => *n, _ => 0 };
-                    file_reports.push(JsonValue::obj(vec![
-                        ("file", JsonValue::Str(file.display().to_string().replace('\\', "/"))),
-                        ("ok", JsonValue::Bool(ok)),
-                        ("report", rep),
-                    ]));
-                }
-                Err(e) => {
-                    all_ok = false;
-                    file_reports.push(JsonValue::obj(vec![
-                        ("file", JsonValue::Str(file.display().to_string().replace('\\', "/"))),
-                        ("ok", JsonValue::Bool(false)),
-                        ("error", JsonValue::Str(e)),
-                    ]));
-                }
-            }
-        } else {
-            match fang::check_file(file) {
-                Ok((_f, checked)) => {
-                    let vcache = fcache.join("verify.cache");
-                    let (vrep, hits) = fang::cache::verify_program_cached(
-                        &checked,
-                        fang::prover::SolverMode::Builtin,
-                        &vcache,
-                    );
-                    let ok = vrep.is_ok();
-                    all_ok &= ok;
-                    total_vcs += vrep.total_vcs as i64;
-                    total_cache_hits += hits as i64;
-                    file_reports.push(JsonValue::obj(vec![
-                        ("file", JsonValue::Str(file.display().to_string().replace('\\', "/"))),
-                        ("ok", JsonValue::Bool(ok)),
-                        ("proved_vcs", JsonValue::Int(vrep.proved as i64)),
-                        ("verify_cache_hits", JsonValue::Int(hits as i64)),
-                    ]));
-                }
-                Err((_, diags)) => {
-                    all_ok = false;
-                    let msg = diags.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("; ");
-                    file_reports.push(JsonValue::obj(vec![
-                        ("file", JsonValue::Str(file.display().to_string().replace('\\', "/"))),
-                        ("ok", JsonValue::Bool(false)),
-                        ("error", JsonValue::Str(msg)),
-                    ]));
-                }
-            }
-        }
+    for o in outcomes {
+        all_ok &= o.ok;
+        total_vcs += o.vcs;
+        total_tests_run += o.tests_run;
+        total_tests_skipped += o.tests_skipped;
+        total_cache_hits += o.cache_hits;
+        file_reports.push(o.report);
     }
 
     Ok((
@@ -209,6 +310,7 @@ pub fn run_workspace(
             ("ok", JsonValue::Bool(all_ok)),
             ("workspace", JsonValue::Str(manifest.name)),
             ("global_cache_dir", JsonValue::Str(gcache.display().to_string().replace('\\', "/"))),
+            ("workers", JsonValue::Int(workers as i64)),
             ("files_total", JsonValue::Int(files.len() as i64)),
             ("total_vcs", JsonValue::Int(total_vcs)),
             ("verify_cache_hits", JsonValue::Int(total_cache_hits)),
