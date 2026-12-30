@@ -1,0 +1,74 @@
+name: Upstream Blood Sync
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      since_tag:
+        description: 'Optional tag override to test parity report generation (e.g. v0.0.26)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check anomalyco/blood releases
+        id: check
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SINCE_TAG: ${{ inputs.since_tag }}
+        run: |
+          $reportPath = Join-Path $env:RUNNER_TEMP 'blood-parity.md'
+          $argsList = @(
+            '-NoProfile',
+            '-File', 'scripts/sync_blood_upstream.ps1',
+            '-WriteReport', $reportPath,
+            '-Json',
+            '-FailOnUpdates'
+          )
+          if (-not [string]::IsNullOrWhiteSpace($env:SINCE_TAG)) {
+            $argsList += @('-SinceTag', $env:SINCE_TAG)
+          }
+          $jsonOutput = & pwsh @argsList
+          $code = $LASTEXITCODE
+          if ($code -ne 0 -and $code -ne 2) {
+            Write-Error "sync_blood_upstream.ps1 failed with exit code $code"
+            exit $code
+          }
+          $data = ($jsonOutput -join "`n") | ConvertFrom-Json
+          "has_updates=$($data.has_updates.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "synced_tag=$($data.synced_tag)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "latest_tag=$($data.latest_tag)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Checked $($data.upstream_repo): synced=$($data.synced_tag), latest=$($data.latest_tag), has_updates=$($data.has_updates)"
+
+      - name: Create or update upstream sync issue
+        if: steps.check.outputs.has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYNCED_TAG: ${{ steps.check.outputs.synced_tag }}
+          LATEST_TAG: ${{ steps.check.outputs.latest_tag }}
+        run: |
+          REPORT="$RUNNER_TEMP/blood-parity.md"
+          TITLE="Upstream Blood sync: ${SYNCED_TAG} -> ${LATEST_TAG}"
+          gh label create upstream-sync \
+            --description "Upstream anomalyco/blood release parity tracking" \
+            --color "0E8A16" \
+            --force
+          EXISTING=$(gh issue list --label upstream-sync --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --title "$TITLE" --body-file "$REPORT"
+            echo "Updated open issue #$EXISTING: $TITLE"
+          else
+            gh issue create --title "$TITLE" --label upstream-sync --body-file "$REPORT"
+            echo "Created new issue: $TITLE"
+          fi

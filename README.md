@@ -2,6 +2,19 @@
 
 Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **zero external Cargo crates** (`std` + sibling read-only `path = "../fang"`), `#![forbid(unsafe_code)]`, zero Clippy warnings (`-D warnings`).
 
+## Relation to `anomalyco/blood` & What Fang Adds
+
+`fang-blood` is an **independent clean-room companion and parity toolchain** inspired by [`anomalyco/blood`](https://github.com/anomalyco/blood) (MIT) — it is **not** a git fork of `anomalyco/blood`.
+
+Built on top of [`King4s/fang`](https://github.com/King4s/fang), it adds:
+
+- **Zero-dependency SMT formal verification:** 58 formally verified Fang kernels (`516/516` VCs proved), audited with `fang audit --strict --no-alloc --no-recursion`.
+- **Tamper-evident proof certificates:** SHA-256 signed verification bundles for every kernel.
+- **Zero `unsafe` & native Windows parity:** `#![forbid(unsafe_code)]` Rust host with full CLI, LSP, and 110-tool MCP server support on Windows and Linux.
+- **C11 & WebAssembly FFI export:** `fang bindgen --lang c|js` produces static-linkable C11 headers/sources and WASM modules aligned with Blood's static `Ffi.archives` integration model.
+
+We welcome collaboration with the Blood project and are open to **MIT / Apache-2.0 dual-licensing** for any components upstream may wish to adopt.
+
 ## Quick Start
 
 ```sh
@@ -104,3 +117,20 @@ fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fu
 ## MCP Server (`fang-blood mcp` — 110 tools)
 
 v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`).
+
+## Upstream Blood Sync
+
+Because `fang-blood` is not a git fork of `anomalyco/blood`, upstream release parity is tracked via [`upstream-blood.json`](upstream-blood.json) and [`scripts/sync_blood_upstream.ps1`](scripts/sync_blood_upstream.ps1) (compatible with Windows PowerShell 5.1 and `pwsh` 7):
+
+```sh
+# Check for releases newer than synced_tag
+pwsh -NoProfile -File scripts/sync_blood_upstream.ps1
+
+# Generate a parity report & cache upstream README.md + skills/blood/SKILL.md
+pwsh -NoProfile -File scripts/sync_blood_upstream.ps1 -FetchFiles -WriteReport blood-parity.md
+
+# Mark a release synced after porting changes and passing CI
+pwsh -NoProfile -File scripts/sync_blood_upstream.ps1 -MarkSynced v0.0.29
+```
+
+The scheduled workflow [`.github/workflows/blood-upstream-sync.yml`](.github/workflows/blood-upstream-sync.yml) runs daily at `07:00 UTC` (or manually via `workflow_dispatch`) and opens/updates a single `upstream-sync` GitHub issue whenever new `anomalyco/blood` releases appear.

@@ -1,0 +1,18 @@
+{
+  "upstream_repo": "anomalyco/blood",
+  "upstream_branch": "dev",
+  "upstream_license": "MIT",
+  "synced_tag": "v0.0.28",
+  "synced_published_at": "2026-12-30T09:29:24Z",
+  "last_checked_at": "2026-12-30T19:00:00Z",
+  "tracked_paths": [
+    "README.md",
+    "skills/blood/SKILL.md",
+    "docs/guide/",
+    "pkg/"
+  ],
+  "parity_notes": [
+    "v0.0.28: Replaced Linux-only OpenSSL 3 backends with cross-platform statically linked AWS-LC + Argon2 (crypto.awslc, tls.awslc) using Ffi.archives, smooth discrete mouse-wheel scrolling, versioned OTLP User-Agent headers, and MCP 2026-07-28 conformance helpers.",
+    "v0.0.27: Explicit tls.Tls and crypto.Crypto capabilities in needs clauses, tls.Disabled fail-closed plaintext layer, linear values in std.Box, default parameters on service operations, and 128-package MCP catalog expansion."
+  ]
+}

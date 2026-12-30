@@ -1,4 +1,5 @@
 /target/
 .fang-cache/
 .fang-blood-cache/
+.blood-upstream-cache/
 *.tmp
