@@ -126,6 +126,7 @@ pub mod templates;
 pub mod test_runner_ext;
 pub mod timeseries;
 pub mod tx_2pc;
+pub mod updater;
 pub mod verified_kernel;
 pub mod wire_proto;
 pub mod workflow;

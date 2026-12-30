@@ -265,6 +265,10 @@ pub mod sat_kernel;
 #[path = "generated/ed25519_kernel.rs"]
 pub mod ed25519_kernel;
 
+#[allow(clippy::double_parens, clippy::manual_range_contains, clippy::assign_op_pattern)]
+#[path = "generated/update_kernel.rs"]
+pub mod update_kernel;
+
 pub use raw::{
     clock_advance, mc_can_explore, mc_next_depth, mc_record_visit, memfs_after_write,
     memfs_can_write, race_winner_index, race_with_timeout, test_can_skip, MAX_MEMFS_BYTES,

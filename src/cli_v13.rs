@@ -12,6 +12,7 @@ use crate::fbg_effects::check_fbg_effects;
 use crate::live_runtime::{serve_http_requests, PersistentSqlDb};
 use crate::mcp_discover::{discover_tools, parse_cnf_str};
 use crate::sat_solver::solve_cnf;
+use crate::updater::{resolve_repo_dir, run_dual_update, DualUpdateOptions, UpdateSide};
 
 fn flag_val(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
@@ -27,7 +28,11 @@ fn parse_hex32(hex: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
-/// Dispatches v1.0.0 CLI subcommands (`fbg build|check-effects`, `serve`, `sat`, `x25519`, `discover`).
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+/// Dispatches v1.0.0 CLI subcommands (`fbg build|check-effects`, `serve`, `sat`, `x25519`, `discover`, `update`).
 pub fn try_run_v100(cmd: &str, rest: &[String]) -> Option<Result<bool, String>> {
     match cmd {
         "fbg" if rest.first().map(|s| s.as_str()) == Some("build") => Some(match rest.get(1) {
@@ -96,6 +101,31 @@ pub fn try_run_v100(cmd: &str, rest: &[String]) -> Option<Result<bool, String>> 
             }
             None => Err("usage: fang-blood discover <intent> [--top-k N]".into()),
         }),
+        "update" => Some((|| {
+            let sub = rest.first().map(|s| s.as_str()).unwrap_or("check");
+            let apply = sub == "apply" || has_flag(rest, "--apply");
+            let side = match flag_val(rest, "--side") {
+                Some(ref s) => UpdateSide::parse(s)?,
+                None => UpdateSide::Both,
+            };
+            let explicit_dir = flag_val(rest, "--dir");
+            let repo_dir = resolve_repo_dir(explicit_dir.as_deref().map(Path::new));
+            let opts = DualUpdateOptions {
+                repo_dir,
+                side,
+                apply,
+                offline: has_flag(rest, "--offline"),
+                allow_dirty: has_flag(rest, "--allow-dirty"),
+                no_install: has_flag(rest, "--no-install"),
+                force_install: has_flag(rest, "--force-install"),
+                with_blood_cli: has_flag(rest, "--with-blood-cli"),
+                since_blood: flag_val(rest, "--since-blood"),
+                mark_blood_synced: flag_val(rest, "--mark-blood-synced"),
+            };
+            let (ok, json) = run_dual_update(&opts)?;
+            println!("{}", json.to_json());
+            Ok(ok)
+        })()),
         _ => None,
     }
 }

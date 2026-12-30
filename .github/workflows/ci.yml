@@ -150,6 +150,7 @@ jobs:
           "$BIN" sat 3 "1 2;-1 3;-2 -3"
           "$BIN" x25519 77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a
           "$BIN" discover "verify fang contracts"
+          "$BIN" update check --offline
 
       - name: Real Zword inspect (Linux)
         if: runner.os == 'Linux'
@@ -165,7 +166,7 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 're_crate_ci'
           .\target\release\fang-blood.exe re-crate C:\Windows\System32\whoami.exe 0x140001010 -o $out
 
-      - name: Smoke-test 110-tool MCP server
+      - name: Smoke-test 111-tool MCP server
         working-directory: fang-blood
         shell: bash
         run: |
@@ -188,7 +189,7 @@ jobs:
                   if (m.id === 2) {
                     const count = m.result.tools.length;
                     console.log("CI_MCP_TOOLS=" + count);
-                    if (count !== 110) process.exit(1);
+                    if (count !== 111) process.exit(1);
                     child.stdin.end();
                   }
                 } catch {}

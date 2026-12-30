@@ -100,6 +100,7 @@ fn print_usage() {
           lsm | btree | vm | tx-2pc | allocator | build-dag | merge3 | stream-win | petri | quota\n\
           aead | asn1 <hex> | net-pkt | huffman | isa-emu | bin-harden <bin> | peg | dedup | openapi <fg> | scoreboard\n\
           fbg build <f> [--emit rust|exe] -o <d> | fbg check-effects <f> | serve [--port P] [--db WAL] | sat <n> <cnf> | x25519 <sk> [pk] | discover <q>\n\
+          update [check|apply] [--side both|fang|blood] [--offline] [--no-install] [--mark-blood-synced <tag>]\n\
           mcp\n\\
         Global flags: --self-profile",
         env!("CARGO_PKG_VERSION")

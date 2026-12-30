@@ -7,6 +7,7 @@ use crate::curve25519_sig::{sign_attestation, x25519, x25519_basepoint};
 use crate::fbg_compiler::compile_fbg_to_native;
 use crate::sat_solver::solve_cnf;
 use crate::search_bm25::Bm25Index;
+use crate::updater::{resolve_repo_dir, run_dual_update, DualUpdateOptions, UpdateSide};
 
 fn tool_def(name: &str, desc: &str, props: Vec<(&str, JsonValue)>, req: &[&str]) -> JsonValue {
     JsonValue::obj(vec![
@@ -31,7 +32,8 @@ fn int_prop(desc: &str) -> JsonValue {
 
 pub fn tools_list_v100() -> Vec<JsonValue> {
     vec![
-        tool_def("fb_discover", "BM25 discovery router finding the best tools among all 110 MCP tools for an intent.", vec![("intent", str_prop("Natural language task description")), ("top_k", int_prop("Max tools to return"))], &["intent"]),
+        tool_def("fb_discover", "BM25 discovery router finding the best tools among all 111 MCP tools for an intent.", vec![("intent", str_prop("Natural language task description")), ("top_k", int_prop("Max tools to return"))], &["intent"]),
+        tool_def("fb_update", "Dual-sided update checker/applier across both Fang (King4s/fang + fang-blood) and upstream Blood (anomalyco/blood).", vec![("mode", str_prop("check|apply (default: check)")), ("side", str_prop("both|fang|blood (default: both)")), ("offline", JsonValue::obj(vec![("type", JsonValue::Str("boolean".into())), ("description", JsonValue::Str("Skip network fetches".into()))])), ("no_install", JsonValue::obj(vec![("type", JsonValue::Str("boolean".into())), ("description", JsonValue::Str("Skip cargo install --force (default: true in MCP)".into()))])), ("since_blood", str_prop("Optional upstream Blood base tag override")), ("mark_blood_synced", str_prop("Optional tag to record in upstream-blood.json")), ("dir", str_prop("Optional fang-blood repository root"))], &[]),
         tool_def("fb_batch", "Execute multiple MCP tool calls in a single round-trip (non-recursive).", vec![("calls", JsonValue::obj(vec![("type", JsonValue::Str("array".into())), ("description", JsonValue::Str("Array of {tool, arguments} objects".into()))]))], &["calls"]),
         tool_def("fb_fbg_build", "Effect-check, SMT-verify, and compile a .fbg app to standalone safe Rust or native .exe.", vec![("file", str_prop("Path to .fbg file")), ("emit", str_prop("rust|exe")), ("out_dir", str_prop("Output directory"))], &["file", "out_dir"]),
         tool_def("fb_sat_solve", "Pure-Rust DPLL SAT-solver over CNF clauses (sat_kernel).", vec![("num_vars", int_prop("Variable count")), ("clauses", str_prop("Semicolon-separated space-delimited literals, e.g. '1 2;-1 3'"))], &["num_vars", "clauses"]),
@@ -146,6 +148,27 @@ pub fn try_dispatch_v100(name: &str, args: &JsonValue) -> Option<Result<JsonValu
             }
             _ => Err("missing calls array".into()),
         }),
+        "fb_update" => Some((|| {
+            let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("check");
+            let apply = mode == "apply";
+            let side = UpdateSide::parse(args.get("side").and_then(|v| v.as_str()).unwrap_or("both"))?;
+            let offline = args.get("offline").and_then(|v| v.as_bool()).unwrap_or(false);
+            let no_install = args.get("no_install").and_then(|v| v.as_bool()).unwrap_or(true);
+            let explicit_dir = args.get("dir").and_then(|v| v.as_str());
+            let opts = DualUpdateOptions {
+                repo_dir: resolve_repo_dir(explicit_dir.map(Path::new)),
+                side,
+                apply,
+                offline,
+                allow_dirty: args.get("allow_dirty").and_then(|v| v.as_bool()).unwrap_or(false),
+                no_install,
+                force_install: args.get("force_install").and_then(|v| v.as_bool()).unwrap_or(false),
+                with_blood_cli: args.get("with_blood_cli").and_then(|v| v.as_bool()).unwrap_or(false),
+                since_blood: args.get("since_blood").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                mark_blood_synced: args.get("mark_blood_synced").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            };
+            run_dual_update(&opts).map(|(_, j)| j)
+        })()),
         _ => None,
     }
 }

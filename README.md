@@ -8,9 +8,9 @@ Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **ze
 
 Built on top of [`King4s/fang`](https://github.com/King4s/fang), it adds:
 
-- **Zero-dependency SMT formal verification:** 58 formally verified Fang kernels (`516/516` VCs proved), audited with `fang audit --strict --no-alloc --no-recursion`.
+- **Zero-dependency SMT formal verification:** 59 formally verified Fang kernels (`528/528` VCs proved), audited with `fang audit --strict --no-alloc --no-recursion`.
 - **Tamper-evident proof certificates:** SHA-256 signed verification bundles for every kernel.
-- **Zero `unsafe` & native Windows parity:** `#![forbid(unsafe_code)]` Rust host with full CLI, LSP, and 110-tool MCP server support on Windows and Linux.
+- **Zero `unsafe` & native Windows parity:** `#![forbid(unsafe_code)]` Rust host with full CLI, LSP, and 111-tool MCP server support on Windows and Linux.
 - **C11 & WebAssembly FFI export:** `fang bindgen --lang c|js` produces static-linkable C11 headers/sources and WASM modules aligned with Blood's static `Ffi.archives` integration model.
 
 We welcome collaboration with the Blood project and are open to **MIT / Apache-2.0 dual-licensing** for any components upstream may wish to adopt.
@@ -26,7 +26,7 @@ cargo test
 cargo build --release
 ```
 
-## 58 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
+## 59 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
 
 | Kernel | VCs | Purpose |
 |---|---|---|
@@ -69,8 +69,9 @@ cargo build --release
 | `flags_kernel.fg` | `7/7` | BPS bucketing `< 10000` & kill-switch rollout gate |
 | `lsm_kernel.fg`–`peg_kernel.fg` (16 kernels) | `84/84` | LSM/WAL, B+Tree, VM, 2PC, Buddy Alloc, Build DAG, Merge3, Stream Windows, Petri, Quota, AEAD, ASN.1, DNS/CIDR, Huffman, RV32I, PEG |
 | `effect_kernel.fg`–`ed25519_kernel.fg` (5 kernels) | `47/47` | Algebraic effect leak/resume bounds, `.fbg` codegen DI gates, live HTTP/WAL limits, DPLL SAT budget, X25519 scalar clamping |
+| `update_kernel.fg` | `12/12` | Dual-sided SemVer comparison, fast-forward/dirty pull guards, release scan bounds |
 
-Total: **516/516 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
+Total: **528/528 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
 
 ## Shipped Releases
 
@@ -114,23 +115,27 @@ fang-blood re-crate /path/to/binary 0x140001010 -o dist/crate
 fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fuzz 4
 ```
 
-## MCP Server (`fang-blood mcp` — 110 tools)
+## MCP Server (`fang-blood mcp` — 111 tools)
 
-v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`).
+v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`) + dual-sided updater (`fb_update`).
 
-## Upstream Blood Sync
+## Dual-Sided Updates (`fang-blood update`)
 
-Because `fang-blood` is not a git fork of `anomalyco/blood`, upstream release parity is tracked via [`upstream-blood.json`](upstream-blood.json) and [`scripts/sync_blood_upstream.ps1`](scripts/sync_blood_upstream.ps1) (compatible with Windows PowerShell 5.1 and `pwsh` 7):
+`fang-blood` checks and updates from **both sides** — Fang (`King4s/fang` + `King4s/fang-blood`) and upstream Blood (`anomalyco/blood`):
 
 ```sh
-# Check for releases newer than synced_tag
-pwsh -NoProfile -File scripts/sync_blood_upstream.ps1
+# Check both sides (Fang repos/release + anomalyco/blood releases)
+fang-blood update check
 
-# Generate a parity report & cache upstream README.md + skills/blood/SKILL.md
-pwsh -NoProfile -File scripts/sync_blood_upstream.ps1 -FetchFiles -WriteReport blood-parity.md
+# Fast-forward pull Fang/fang-blood & reinstall binary, and cache Blood parity report + README/SKILL.md
+fang-blood update apply
 
-# Mark a release synced after porting changes and passing CI
-pwsh -NoProfile -File scripts/sync_blood_upstream.ps1 -MarkSynced v0.0.29
+# Check or apply one side only
+fang-blood update check --side blood --since-blood v0.0.26
+fang-blood update apply --side fang
+
+# Mark an upstream Blood release synced in upstream-blood.json after porting
+fang-blood update --mark-blood-synced v0.0.29
 ```
 
-The scheduled workflow [`.github/workflows/blood-upstream-sync.yml`](.github/workflows/blood-upstream-sync.yml) runs daily at `07:00 UTC` (or manually via `workflow_dispatch`) and opens/updates a single `upstream-sync` GitHub issue whenever new `anomalyco/blood` releases appear.
+For automated daily notifications, [`.github/workflows/blood-upstream-sync.yml`](.github/workflows/blood-upstream-sync.yml) runs [`scripts/sync_blood_upstream.ps1`](scripts/sync_blood_upstream.ps1) at `07:00 UTC` and maintains a single `upstream-sync` GitHub issue.
