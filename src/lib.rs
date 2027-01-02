@@ -12,6 +12,7 @@ pub mod bin_cfg;
 pub mod bin_harden;
 pub mod bin_scanner;
 pub mod binfmt;
+pub mod blood_v30;
 pub mod btree_cache;
 pub mod build_dag;
 pub mod builder;

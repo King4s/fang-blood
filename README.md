@@ -8,9 +8,9 @@ Isolated **Fang-First Rust + Blood + Zword + REA** unified AI toolchain — **ze
 
 Built on top of [`King4s/fang`](https://github.com/King4s/fang), it adds:
 
-- **Zero-dependency SMT formal verification:** 59 formally verified Fang kernels (`528/528` VCs proved), audited with `fang audit --strict --no-alloc --no-recursion`.
+- **Zero-dependency SMT formal verification:** 60 formally verified Fang kernels (`536/536` VCs proved), audited with `fang audit --strict --no-alloc --no-recursion`.
 - **Tamper-evident proof certificates:** SHA-256 signed verification bundles for every kernel.
-- **Zero `unsafe` & native Windows parity:** `#![forbid(unsafe_code)]` Rust host with full CLI, LSP, and 111-tool MCP server support on Windows and Linux.
+- **Zero `unsafe` & native Windows parity:** `#![forbid(unsafe_code)]` Rust host with full CLI, LSP, and 112-tool MCP server support on Windows and Linux.
 - **C11 & WebAssembly FFI export:** `fang bindgen --lang c|js` produces static-linkable C11 headers/sources and WASM modules aligned with Blood's static `Ffi.archives` integration model.
 
 We welcome collaboration with the Blood project and are open to **MIT / Apache-2.0 dual-licensing** for any components upstream may wish to adopt.
@@ -26,7 +26,7 @@ cargo test
 cargo build --release
 ```
 
-## 59 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
+## 60 Formally Verified Fang Kernels (`fang_core/*.fg` → `src/generated/*.rs`)
 
 | Kernel | VCs | Purpose |
 |---|---|---|
@@ -70,8 +70,9 @@ cargo build --release
 | `lsm_kernel.fg`–`peg_kernel.fg` (16 kernels) | `84/84` | LSM/WAL, B+Tree, VM, 2PC, Buddy Alloc, Build DAG, Merge3, Stream Windows, Petri, Quota, AEAD, ASN.1, DNS/CIDR, Huffman, RV32I, PEG |
 | `effect_kernel.fg`–`ed25519_kernel.fg` (5 kernels) | `47/47` | Algebraic effect leak/resume bounds, `.fbg` codegen DI gates, live HTTP/WAL limits, DPLL SAT budget, X25519 scalar clamping |
 | `update_kernel.fg` | `12/12` | Dual-sided SemVer comparison, fast-forward/dirty pull guards, release scan bounds |
+| `blood_v30_kernel.fg` | `8/8` | Blood `v0.0.29`+`v0.0.30` `@sealed`/impl visibility, `LogSim`, SigV4 expiry, `pkg/grammar` `ERR_LIMIT` bounds |
 
-Total: **528/528 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
+Total: **536/536 VCs proved**, `fang audit --strict --no-alloc --no-recursion` clean, SHA-256 certified.
 
 ## Shipped Releases
 
@@ -115,9 +116,9 @@ fang-blood re-crate /path/to/binary 0x140001010 -o dist/crate
 fang-blood parity /path/to/binary 0x140001010 out.fg re_140001010 --emulate --fuzz 4
 ```
 
-## MCP Server (`fang-blood mcp` — 111 tools)
+## MCP Server (`fang-blood mcp` — 112 tools)
 
-v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`) + dual-sided updater (`fb_update`).
+v0.1–v0.10 (85 tools) + v0.11 (`fb_lsm`, `fb_btree`, `fb_vm`, `fb_tx_2pc`, `fb_allocator`, `fb_build_dag`, `fb_merge3`, `fb_stream_win`, `fb_petri`, `fb_quota`) + v0.12 (`fb_aead`, `fb_asn1`, `fb_net_pkt`, `fb_huffman`, `fb_isa_emu`, `fb_bin_harden`, `fb_peg`, `fb_dedup`, `fb_openapi`, `fb_scoreboard`) + v1.0.0 (`fb_discover`, `fb_batch`, `fb_fbg_build`, `fb_sat_solve`, `fb_x25519_sign`) + dual-sided updater (`fb_update`) + Blood `v0.0.29`–`v0.0.30` parity (`fb_blood_v30`).
 
 ## Dual-Sided Updates (`fang-blood update`)
 

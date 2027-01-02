@@ -2,9 +2,9 @@
   "upstream_repo": "anomalyco/blood",
   "upstream_branch": "dev",
   "upstream_license": "MIT",
-  "synced_tag": "v0.0.28",
-  "synced_published_at": "2026-12-30T09:29:24Z",
-  "last_checked_at": "2026-12-30T19:00:00Z",
+  "synced_tag": "v0.0.30",
+  "synced_published_at": "2027-01-01T02:42:17Z",
+  "last_checked_at": "2027-01-02T00:20:00Z",
   "tracked_paths": [
     "README.md",
     "skills/blood/SKILL.md",
@@ -12,6 +12,8 @@
     "pkg/"
   ],
   "parity_notes": [
+    "v0.0.30: Compiler/ownership fixes (lent-local inline slot borrow / view_escapes), non-Windows AArch64 Clang 18+ floor, pkg/grammar cumulative tag-dispatch limits (65536 states, 262144 suffixes, ERR_LIMIT) ported via blood_v30_kernel + blood_v30.rs, and per_page=50 release filtering.",
+    "v0.0.29: @sealed trait/service/struct & stricter impl visibility rules, std.Log.Sim in-memory log/span testing, pure-Rust AWS4-HMAC-SHA256 s3.sigv4 signer + presigned URLs, and bounded BibTeX parser ported via blood_v30_kernel + blood_v30.rs.",
     "v0.0.28: Replaced Linux-only OpenSSL 3 backends with cross-platform statically linked AWS-LC + Argon2 (crypto.awslc, tls.awslc) using Ffi.archives, smooth discrete mouse-wheel scrolling, versioned OTLP User-Agent headers, and MCP 2026-07-28 conformance helpers.",
     "v0.0.27: Explicit tls.Tls and crypto.Crypto capabilities in needs clauses, tls.Disabled fail-closed plaintext layer, linear values in std.Box, default parameters on service operations, and 128-package MCP catalog expansion."
   ]

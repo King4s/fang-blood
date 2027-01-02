@@ -577,8 +577,8 @@ fn check_or_apply_blood_side(opts: &DualUpdateOptions) -> (bool, JsonValue) {
         let api_url = std::env::var("BLOOD_UPDATE_API_URL")
             .ok()
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| format!("https://api.github.com/repos/{}/releases?per_page=25", upstream_repo));
-        match curl_get(&api_url).and_then(|body| parse_blood_releases_json(&body, &base_tag, 25)) {
+            .unwrap_or_else(|| format!("https://api.github.com/repos/{}/releases?per_page=50", upstream_repo));
+        match curl_get(&api_url).and_then(|body| parse_blood_releases_json(&body, &base_tag, 50)) {
             Ok(list) => {
                 if let Some(last) = list.last() {
                     latest_tag = last.tag_name.clone();

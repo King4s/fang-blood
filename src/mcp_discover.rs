@@ -2,6 +2,9 @@ use std::path::Path;
 
 use fang::json::{parse_json, JsonValue};
 
+use crate::blood_v30::{
+    check_grammar_bounds, check_sealed_and_impl_visibility, parse_bibtex, s3_sigv4_sign, LogSim,
+};
 use crate::crypto_merkle::bytes_to_hex;
 use crate::curve25519_sig::{sign_attestation, x25519, x25519_basepoint};
 use crate::fbg_compiler::compile_fbg_to_native;
@@ -32,7 +35,8 @@ fn int_prop(desc: &str) -> JsonValue {
 
 pub fn tools_list_v100() -> Vec<JsonValue> {
     vec![
-        tool_def("fb_discover", "BM25 discovery router finding the best tools among all 111 MCP tools for an intent.", vec![("intent", str_prop("Natural language task description")), ("top_k", int_prop("Max tools to return"))], &["intent"]),
+        tool_def("fb_discover", "BM25 discovery router finding the best tools among all 112 MCP tools for an intent.", vec![("intent", str_prop("Natural language task description")), ("top_k", int_prop("Max tools to return"))], &["intent"]),
+        tool_def("fb_blood_v30", "Blood v0.0.29+v0.0.30 parity helpers: sealed/impl visibility checker, LogSim, AWS SigV4 signer, BibTeX parser, grammar ERR_LIMIT bounds.", vec![("op", str_prop("sealed|log_sim|sigv4|bibtex|grammar_bounds")), ("source", str_prop("Source text for sealed/bibtex")), ("same_package", JsonValue::obj(vec![("type", JsonValue::Str("boolean".into())), ("description", JsonValue::Str("Check @sealed inside home package".into()))])), ("states", int_prop("Grammar state count")), ("suffixes", int_prop("Grammar suffix count"))], &["op"]),
         tool_def("fb_update", "Dual-sided update checker/applier across both Fang (King4s/fang + fang-blood) and upstream Blood (anomalyco/blood).", vec![("mode", str_prop("check|apply (default: check)")), ("side", str_prop("both|fang|blood (default: both)")), ("offline", JsonValue::obj(vec![("type", JsonValue::Str("boolean".into())), ("description", JsonValue::Str("Skip network fetches".into()))])), ("no_install", JsonValue::obj(vec![("type", JsonValue::Str("boolean".into())), ("description", JsonValue::Str("Skip cargo install --force (default: true in MCP)".into()))])), ("since_blood", str_prop("Optional upstream Blood base tag override")), ("mark_blood_synced", str_prop("Optional tag to record in upstream-blood.json")), ("dir", str_prop("Optional fang-blood repository root"))], &[]),
         tool_def("fb_batch", "Execute multiple MCP tool calls in a single round-trip (non-recursive).", vec![("calls", JsonValue::obj(vec![("type", JsonValue::Str("array".into())), ("description", JsonValue::Str("Array of {tool, arguments} objects".into()))]))], &["calls"]),
         tool_def("fb_fbg_build", "Effect-check, SMT-verify, and compile a .fbg app to standalone safe Rust or native .exe.", vec![("file", str_prop("Path to .fbg file")), ("emit", str_prop("rust|exe")), ("out_dir", str_prop("Output directory"))], &["file", "out_dir"]),
@@ -169,6 +173,45 @@ pub fn try_dispatch_v100(name: &str, args: &JsonValue) -> Option<Result<JsonValu
             };
             run_dual_update(&opts).map(|(_, j)| j)
         })()),
+        "fb_blood_v30" => Some(match args.get("op").and_then(|v| v.as_str()) {
+            Some("sealed") => match args.get("source").and_then(|v| v.as_str()) {
+                Some(src) => {
+                    let same_pkg = args.get("same_package").and_then(|v| v.as_bool()).unwrap_or(false);
+                    Ok(check_sealed_and_impl_visibility(src, same_pkg).1)
+                }
+                None => Err("missing source".into()),
+            },
+            Some("log_sim") => {
+                let mut sim = LogSim::new(64);
+                let msg = args.get("message").and_then(|v| v.as_str()).unwrap_or("started");
+                sim.span("mcp", vec![("op".into(), "log_sim".into())]);
+                sim.info(msg, vec![("step".into(), "1".into())]);
+                Ok(sim.to_json())
+            }
+            Some("sigv4") => {
+                let s = |k: &str, d: &'static str| args.get(k).and_then(|v| v.as_str()).unwrap_or(d);
+                let expires = match args.get("expires") { Some(JsonValue::Int(n)) if *n >= 0 => Some(*n as u64), _ => None };
+                s3_sigv4_sign(
+                    s("method", "GET"), s("host", "examplebucket.s3.amazonaws.com"),
+                    s("uri", "/test.txt"), s("query", ""),
+                    s("region", "us-east-1"), s("service", "s3"),
+                    s("amz_date", "20130524T000000Z"),
+                    s("access_key", "AKIAIOSFODNN7EXAMPLE"),
+                    s("secret_key", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+                    s("payload", "").as_bytes(), expires,
+                )
+            }
+            Some("bibtex") => match args.get("source").and_then(|v| v.as_str()) {
+                Some(src) => parse_bibtex(src),
+                None => Err("missing source".into()),
+            },
+            Some("grammar_bounds") => {
+                let st = match args.get("states") { Some(JsonValue::Int(n)) if *n >= 0 => *n as u64, _ => 0 };
+                let sx = match args.get("suffixes") { Some(JsonValue::Int(n)) if *n >= 0 => *n as u64, _ => 0 };
+                Ok(check_grammar_bounds(st, sx).1)
+            }
+            _ => Err("invalid op (expected sealed|log_sim|sigv4|bibtex|grammar_bounds)".into()),
+        }),
         _ => None,
     }
 }

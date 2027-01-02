@@ -1,6 +1,6 @@
 use fang::json::{parse_json, JsonValue};
 
-/// All 59 formally verified Fang kernels embedded for CWD-independent certification checks.
+/// All 60 formally verified Fang kernels embedded for CWD-independent certification checks.
 pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("blood_scheduler", include_bytes!("../fang_core/blood_scheduler.fg"), include_str!("../fang_core/blood_scheduler.cert.json")),
     ("ir_lifter_kernel", include_bytes!("../fang_core/ir_lifter_kernel.fg"), include_str!("../fang_core/ir_lifter_kernel.cert.json")),
@@ -61,6 +61,7 @@ pub const EMBEDDED_KERNELS: &[(&str, &[u8], &str)] = &[
     ("sat_kernel", include_bytes!("../fang_core/sat_kernel.fg"), include_str!("../fang_core/sat_kernel.cert.json")),
     ("ed25519_kernel", include_bytes!("../fang_core/ed25519_kernel.fg"), include_str!("../fang_core/ed25519_kernel.cert.json")),
     ("update_kernel", include_bytes!("../fang_core/update_kernel.fg"), include_str!("../fang_core/update_kernel.cert.json")),
+    ("blood_v30_kernel", include_bytes!("../fang_core/blood_v30_kernel.fg"), include_str!("../fang_core/blood_v30_kernel.cert.json")),
 ];
 
 /// Verifies all embedded Fang kernel certificates against embedded source bytes

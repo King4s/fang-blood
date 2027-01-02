@@ -1,0 +1,97 @@
+// Verified Blood v0.0.29 + v0.0.30 parity kernel for fang-blood.
+
+pub const MAX_LOG_SIM_RECORDS: u64 = 4096;
+pub const MAX_GRAMMAR_STATES: u64 = 65536;
+pub const MAX_GRAMMAR_SUFFIXES: u64 = 262144;
+pub const MAX_SIGV4_EXPIRY_SECS: u64 = 604800;
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sealed_access_allowed(is_sealed: bool, same_package: bool) -> bool
+    ensures { result == (!is_sealed || same_package) }
+{
+    !is_sealed || same_package
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn impl_visibility_valid(
+    is_pub_impl: bool,
+    is_priv_impl: bool,
+    has_priv_target: bool,
+) -> bool
+    ensures { result == (!is_pub_impl && !(is_priv_impl && !has_priv_target)) }
+{
+    !is_pub_impl && !(is_priv_impl && !has_priv_target)
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn log_sim_can_push(count: u64, cap: u64) -> bool
+    ensures { result == (count < cap && cap <= 4096) }
+{
+    count < cap && cap <= 4096
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn log_sim_next_count(count: u64, cap: u64) -> u64
+    requires { count < cap && cap <= 4096 }
+    ensures { result == count + 1 && result <= cap }
+{
+    count + 1
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn grammar_bounds_ok(states: u64, suffixes: u64) -> bool
+    ensures { result == (states <= 65536 && suffixes <= 262144) }
+{
+    states <= 65536 && suffixes <= 262144
+}
+
+#[pure]
+#[total]
+#[no_alloc]
+#[no_recursion]
+pub fn sigv4_expiry_ok(secs: u64) -> bool
+    ensures { result == (secs >= 1 && secs <= 604800) }
+{
+    secs >= 1 && secs <= 604800
+}
+
+#[test]
+fn test_blood_v30_kernel() {
+    assert!(sealed_access_allowed(false, false));
+    assert!(sealed_access_allowed(true, true));
+    assert!(!sealed_access_allowed(true, false));
+
+    assert!(impl_visibility_valid(false, false, false));
+    assert!(!impl_visibility_valid(true, false, true));
+    assert!(!impl_visibility_valid(false, true, false));
+    assert!(impl_visibility_valid(false, true, true));
+
+    assert!(log_sim_can_push(0, 64));
+    assert!(!log_sim_can_push(64, 64));
+    assert!(!log_sim_can_push(0, 4097));
+    assert_eq!(log_sim_next_count(5, 64), 6);
+
+    assert!(grammar_bounds_ok(65536, 262144));
+    assert!(!grammar_bounds_ok(65537, 0));
+    assert!(!grammar_bounds_ok(0, 262145));
+
+    assert!(!sigv4_expiry_ok(0));
+    assert!(sigv4_expiry_ok(3600));
+    assert!(sigv4_expiry_ok(604800));
+    assert!(!sigv4_expiry_ok(604801));
+}

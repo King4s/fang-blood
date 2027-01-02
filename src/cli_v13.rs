@@ -5,6 +5,9 @@ use std::path::Path;
 
 use fang::json::JsonValue;
 
+use crate::blood_v30::{
+    check_grammar_bounds, check_sealed_and_impl_visibility, parse_bibtex, s3_sigv4_sign, LogSim,
+};
 use crate::crypto_merkle::bytes_to_hex;
 use crate::curve25519_sig::{x25519, x25519_basepoint};
 use crate::fbg_compiler::compile_fbg_to_native;
@@ -32,7 +35,7 @@ fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
-/// Dispatches v1.0.0 CLI subcommands (`fbg build|check-effects`, `serve`, `sat`, `x25519`, `discover`, `update`).
+/// Dispatches v1.0.0 CLI subcommands (`fbg build|check-effects`, `serve`, `sat`, `x25519`, `discover`, `update`, `blood-v30`).
 pub fn try_run_v100(cmd: &str, rest: &[String]) -> Option<Result<bool, String>> {
     match cmd {
         "fbg" if rest.first().map(|s| s.as_str()) == Some("build") => Some(match rest.get(1) {
@@ -126,6 +129,59 @@ pub fn try_run_v100(cmd: &str, rest: &[String]) -> Option<Result<bool, String>> 
             println!("{}", json.to_json());
             Ok(ok)
         })()),
+        "blood-v30" => Some(match rest.first().map(|s| s.as_str()) {
+            Some("sealed") => match rest.get(1) {
+                Some(fp) => fs::read_to_string(fp)
+                    .map_err(|e| format!("failed reading '{}': {}", fp, e))
+                    .map(|src| {
+                        let (ok, j) = check_sealed_and_impl_visibility(&src, !has_flag(rest, "--external"));
+                        println!("{}", j.to_json());
+                        ok
+                    }),
+                None => Err("usage: fang-blood blood-v30 sealed <file> [--external]".into()),
+            },
+            Some("sigv4") => {
+                if rest.len() < 9 {
+                    Err("usage: fang-blood blood-v30 sigv4 <method> <host> <uri> <region> <service> <amz_date> <access_key> <secret_key> [--expires N]".into())
+                } else {
+                    let expires = flag_val(rest, "--expires").and_then(|s| s.parse::<u64>().ok());
+                    s3_sigv4_sign(
+                        &rest[1], &rest[2], &rest[3], "", &rest[4], &rest[5],
+                        &rest[6], &rest[7], &rest[8], b"", expires,
+                    ).map(|j| { println!("{}", j.to_json()); true })
+                }
+            }
+            Some("bibtex") => match rest.get(1) {
+                Some(raw_or_path) => {
+                    let input = if Path::new(raw_or_path).exists() {
+                        fs::read_to_string(raw_or_path).map_err(|e| format!("failed reading '{}': {}", raw_or_path, e))
+                    } else {
+                        Ok(raw_or_path.clone())
+                    };
+                    input.and_then(|s| parse_bibtex(&s)).map(|j| { println!("{}", j.to_json()); true })
+                }
+                None => Err("usage: fang-blood blood-v30 bibtex <file-or-raw>".into()),
+            },
+            Some("grammar-bounds") => match (rest.get(1), rest.get(2)) {
+                (Some(s), Some(x)) => match (s.parse::<u64>(), x.parse::<u64>()) {
+                    (Ok(states), Ok(suffixes)) => {
+                        let (ok, j) = check_grammar_bounds(states, suffixes);
+                        println!("{}", j.to_json());
+                        Ok(ok)
+                    }
+                    _ => Err("usage: fang-blood blood-v30 grammar-bounds <states> <suffixes>".into()),
+                },
+                _ => Err("usage: fang-blood blood-v30 grammar-bounds <states> <suffixes>".into()),
+            },
+            Some("log-sim") => {
+                let mut sim = LogSim::new(64);
+                sim.span("sync", vec![("target".into(), "v0.0.30".into())]);
+                sim.info("started", vec![("step".into(), "1".into())]);
+                println!("{}", sim.to_json().to_json());
+                Ok(true)
+            }
+            _ => Err("usage: fang-blood blood-v30 sealed|sigv4|bibtex|grammar-bounds|log-sim <args...>".into()),
+        }),
         _ => None,
     }
 }

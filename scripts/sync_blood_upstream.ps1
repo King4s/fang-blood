@@ -166,7 +166,7 @@ if (-not [string]::IsNullOrWhiteSpace($SinceTag)) {
     $baseTag = $SinceTag.Trim()
 }
 
-$releasesUri = "https://api.github.com/repos/$repo/releases?per_page=25"
+$releasesUri = "https://api.github.com/repos/$repo/releases?per_page=50"
 $rawReleases = Invoke-RestMethod -Uri $releasesUri -Headers $headers -Method Get
 $allReleases = if ($rawReleases -is [System.Array]) {
     $rawReleases

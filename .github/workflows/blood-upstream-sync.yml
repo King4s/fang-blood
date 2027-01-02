@@ -33,15 +33,14 @@ jobs:
             '-NoProfile',
             '-File', 'scripts/sync_blood_upstream.ps1',
             '-WriteReport', $reportPath,
-            '-Json',
-            '-FailOnUpdates'
+            '-Json'
           )
           if (-not [string]::IsNullOrWhiteSpace($env:SINCE_TAG)) {
             $argsList += @('-SinceTag', $env:SINCE_TAG)
           }
           $jsonOutput = & pwsh @argsList
           $code = $LASTEXITCODE
-          if ($code -ne 0 -and $code -ne 2) {
+          if ($code -ne 0) {
             Write-Error "sync_blood_upstream.ps1 failed with exit code $code"
             exit $code
           }
@@ -50,6 +49,7 @@ jobs:
           "synced_tag=$($data.synced_tag)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "latest_tag=$($data.latest_tag)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Checked $($data.upstream_repo): synced=$($data.synced_tag), latest=$($data.latest_tag), has_updates=$($data.has_updates)"
+          exit 0
 
       - name: Create or update upstream sync issue
         if: steps.check.outputs.has_updates == 'true'
